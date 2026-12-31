@@ -99,6 +99,7 @@
     <button class="btn" data-key="right">→</button>
     <button class="btn" data-key="enter">決定</button>
     <button class="btn" id="tapBtn">クリック</button>
+    <button class="btn" id="acpiBtn">acpi=offで起動</button>
   </div>
   <p class="touch-note">スマホ操作: 画面をなぞるとマウスカーソルが動き、タップでクリック。ボタンでも操作できます。</p>
 
@@ -397,6 +398,27 @@
   document.querySelectorAll('#touchPad [data-key]').forEach(function (btn) {
     btn.addEventListener('click', function () { sendKey(KEYMAP[btn.getAttribute('data-key')]); });
   });
+  var CHAR_CODES = { ' ':0x39, 'a':0x1E,'c':0x2E,'p':0x19,'i':0x17,'=':0x0D,'o':0x18,'f':0x21,
+    'n':0x31,'m':0x32,'d':0x20,'e':0x12,'s':0x1F,'t':0x14,'u':0x16,'g':0x22,'b':0x30 };
+  function typeText(text, done) {
+    var chars = text.split('');
+    (function next(i) {
+      if (i >= chars.length) { if (done) done(); return; }
+      var code = CHAR_CODES[chars[i]];
+      if (code) sendKey([code]);
+      setTimeout(function () { next(i + 1); }, 90);
+    })(0);
+  }
+  document.getElementById('acpiBtn').addEventListener('click', function () {
+    if (!emulator) { log('先に組み込みISOで起動して、ブートメニューを出してください。'); return; }
+    log('ブートパラメータ acpi=off noapic nomodeset を入力します。');
+    sendKey([0x0F]); // Tab: メニュー編集
+    setTimeout(function () {
+      typeText(' acpi=off noapic nomodeset', function () {
+        setTimeout(function () { sendKey(KEYMAP.enter); }, 200);
+      });
+    }, 400);
+  });
   document.getElementById('tapBtn').addEventListener('click', function () {
     sendMouseClick(true);
     setTimeout(function () { sendMouseClick(false); }, 80);
@@ -436,7 +458,7 @@
     else if (wrap.requestFullscreen) wrap.requestFullscreen();
   });
 })();
-  log('ページ準備OK（v4・省メモリ読み込み）。組み込みISOで起動を押してください。');
+  log('ページ準備OK（v5・acpi=offボタン付き）。組み込みISOで起動を押してください。');
 </script>
 </body>
 </html>
