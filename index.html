@@ -56,15 +56,41 @@
 
   <section class="downloads">
     <h2>Android版 APK ダウンロード</h2>
-    <a class="dl" href="downloads/calendar-2026.1.apk" download>
+    <a class="dl" href="downloads/calendar-2026.1.apk.b64" data-apk="calendar-2026.1.apk">
       <span>2026.1カレンダー APK</span><small>Android 4.1以上・53KB</small>
     </a>
-    <a class="dl" href="downloads/kiosk-movie.apk" download>
+    <a class="dl" href="downloads/kiosk-movie.apk.b64" data-apk="kiosk-movie.apk">
       <span>kiosk Movie APK</span><small>Android 2.0以上・29KB</small>
     </a>
   </section>
 
   <footer>広告なし・外部通信なし</footer>
 </main>
+
+<script>
+document.querySelectorAll('[data-apk]').forEach(function (link) {
+  link.addEventListener('click', function (event) {
+    event.preventDefault();
+    var name = link.getAttribute('data-apk');
+    link.querySelector('small').textContent = '準備中…';
+    fetch(link.href).then(function (res) { return res.text(); }).then(function (b64) {
+      var bin = atob(b64.replace(/\s/g, ''));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      link.querySelector('small').textContent = 'ダウンロード開始';
+    }).catch(function () {
+      link.querySelector('small').textContent = '失敗しました';
+    });
+  });
+});
+</script>
 </body>
 </html>
