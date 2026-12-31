@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Android 4.x ブラウザ起動（試験的）</title>
+<meta name="description" content="v86エミュレータでAndroid-x86 4.4のISOをブラウザ内で起動する実験ページ。ISOは端末内だけで読み込みます。">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:#101216; color:#f2f0eb;
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 18px 44px; }
+  a.back { color:#fff; text-decoration:none; font-size:14px; }
+  h1 { font-size:30px; margin:14px 0 6px; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:#d64541;
+    border-radius:999px; padding:2px 9px; vertical-align:6px; margin-left:8px; }
+  p.note { color:#b9bec7; line-height:1.75; font-size:14px; }
+  p.note a { color:#8ab4ff; }
+  .panel { background:#1a1d24; border:1px solid #333845; border-radius:16px; padding:18px; margin:16px 0; }
+  #drop { border:2px dashed #4a4e57; border-radius:14px; padding:26px 16px; text-align:center;
+    color:#b9bec7; cursor:pointer; }
+  #drop.over { border-color:#d64541; color:#fff; }
+  #fileInfo { margin-top:10px; font-size:14px; word-break:break-all; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+  label { font-size:14px; color:#b9bec7; }
+  select { font-size:16px; padding:8px; border-radius:10px; background:#101216; color:#fff; border:1px solid #4a4e57; }
+  .btn { appearance:none; border:1px solid #4a4e57; background:#23252b; color:#fff;
+    border-radius:999px; padding:12px 22px; font-size:16px; cursor:pointer; }
+  .btn.primary { background:#d64541; border-color:#d64541; font-weight:700; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  #screenWrap { background:#000; border:1px solid #333845; border-radius:12px; overflow:hidden;
+    min-height:240px; display:flex; align-items:center; justify-content:center; }
+  #screen { position:relative; }
+  #screen canvas { display:block; max-width:100%; height:auto; image-rendering:pixelated; }
+  #screen > div { white-space:pre; font:14px monospace; line-height:14px; color:#ddd; }
+  #screenPlaceholder { color:#6b7280; padding:60px 16px; text-align:center; font-size:14px; line-height:1.8; }
+  #log { background:#0a0b0e; border:1px solid #333845; border-radius:12px; padding:14px;
+    font:12px/1.7 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; word-break:break-all;
+    max-height:300px; overflow:auto; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← アプリ一覧へ戻る</a>
+  <h1>Android 4.x ブラウザ起動<span class="badge">試験的</span></h1>
+  <p class="note">
+    x86 PCエミュレータ <b>v86</b>（WebAssembly）を使って、Android-x86 4.4 のISOをブラウザの中で起動する実験です。
+    v86公式では Android-x86 4.4-r2 までの動作が確認されています。
+    ISOファイルは<b>この端末の中だけで</b>読み込み、どこにも送信されません。
+    起動ボタンを押した時だけ、エミュレータ本体（libv86.js / v86.wasm / BIOS）をCDN（jsDelivr）から読み込みます。
+  </p>
+  <p class="note">
+    ISOの入手先（約430〜441MB）:
+    <a href="https://sourceforge.net/projects/android-x86/files/Release%204.4/" target="_blank" rel="noopener">SourceForge Release 4.4</a> /
+    <a href="https://ftp.jaist.ac.jp/pub/osdn.net/android-x86/65695/" target="_blank" rel="noopener">JAISTミラー</a><br>
+    おすすめは動作確認済みの <b>android-x86-4.4-r2.iso</b>。4.4-r5 は未確認で、起動しない可能性があります。
+    スマホではメモリ不足で落ちやすいので、PCのブラウザ推奨。起動には数分かかることがあります。
+  </p>
+
+  <section class="panel">
+    <div id="drop">ここをタップしてISOファイルを選ぶ<br>（PCではドラッグ＆ドロップも可）</div>
+    <input type="file" id="isoInput" accept=".iso,application/octet-stream">
+    <div id="fileInfo">ISO未選択</div>
+    <div class="row">
+      <label for="memSelect">メモリ</label>
+      <select id="memSelect">
+        <option value="256">256MB</option>
+        <option value="512" selected>512MB（推奨）</option>
+        <option value="768">768MB</option>
+        <option value="1024">1024MB</option>
+      </select>
+      <button class="btn primary" id="bootBtn" disabled>起動する</button>
+      <button class="btn" id="stopBtn" disabled>停止</button>
+      <button class="btn" id="fullBtn" disabled>全画面</button>
+    </div>
+  </section>
+
+  <div id="screenWrap">
+    <div id="screenPlaceholder">ここにAndroidの画面が表示されます<br>画面をクリックするとキーボード・マウス操作が有効になります</div>
+    <div id="screen" style="display:none"><div></div><canvas></canvas></div>
+  </div>
+
+  <h2 style="font-size:16px;margin:22px 0 8px">ログ</h2>
+  <div id="log"></div>
+</main>
+
+<script>
+(function () {
+  var V86_VERSION = "0.5.553";
+  var CDN = "https://cdn.jsdelivr.net/npm/v86@" + V86_VERSION;
+  var CDN_BIOS = "https://cdn.jsdelivr.net/gh/copy/v86@master/bios"; // BIOSはnpmパッケージに含まれないためGitHub側から取得
+  var isoFile = null;
+  var emulator = null;
+
+  var drop = document.getElementById('drop');
+  var isoInput = document.getElementById('isoInput');
+  var fileInfo = document.getElementById('fileInfo');
+  var bootBtn = document.getElementById('bootBtn');
+  var stopBtn = document.getElementById('stopBtn');
+  var fullBtn = document.getElementById('fullBtn');
+  var memSelect = document.getElementById('memSelect');
+  var logEl = document.getElementById('log');
+  var screenEl = document.getElementById('screen');
+  var placeholder = document.getElementById('screenPlaceholder');
+
+  function log(msg) {
+    var time = new Date().toLocaleTimeString('ja-JP');
+    logEl.textContent += '[' + time + '] ' + msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function fmtSize(n) {
+    if (n >= 1024 * 1024 * 1024) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  log('ページ読み込み完了。ISOファイルを選んでください。');
+  log('SharedArrayBuffer: ' + (typeof SharedArrayBuffer !== 'undefined' ? '利用可' : '利用不可（v86は不要）'));
+  log('crossOriginIsolated: ' + !!window.crossOriginIsolated + '（GitHub PagesではCOOP/COEPヘッダーを付けられないため通常false。v86はこれ無しで動きます）');
+
+  function validateIso(file) {
+    // ISO9660 primary volume descriptor: "CD001" at offset 32769
+    return file.slice(32769, 32774).arrayBuffer().then(function (buf) {
+      var s = String.fromCharCode.apply(null, new Uint8Array(buf));
+      return s === 'CD001';
+    }).catch(function () { return false; });
+  }
+
+  function setFile(file) {
+    if (!file) return;
+    isoFile = file;
+    fileInfo.textContent = file.name + '（' + fmtSize(file.size) + '）を確認中…';
+    bootBtn.disabled = true;
+    validateIso(file).then(function (ok) {
+      if (ok) {
+        fileInfo.textContent = file.name + '（' + fmtSize(file.size) + '）ISO9660形式OK';
+        log('ISO検証OK: ' + file.name + ' ' + fmtSize(file.size));
+        if (file.size > 600 * 1024 * 1024) {
+          log('警告: 600MB超のISOはブラウザのメモリを圧迫し、起動に失敗しやすいです。');
+        }
+        bootBtn.disabled = false;
+      } else {
+        fileInfo.textContent = file.name + '（' + fmtSize(file.size) + '）ISO9660の署名(CD001)が見つかりません';
+        log('ISO検証NG: CD001署名なし。Android-x86のISOファイルか確認してください。');
+      }
+    });
+  }
+
+  drop.addEventListener('click', function () { isoInput.click(); });
+  isoInput.addEventListener('change', function () {
+    setFile(isoInput.files[0]);
+    isoInput.value = '';
+  });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+  });
+  drop.addEventListener('drop', function (e) {
+    if (e.dataTransfer && e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+  });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+  function loadEngine() {
+    if (window.V86 || window.V86Starter) return Promise.resolve();
+    log('エミュレータ本体をCDNから読み込み中: ' + CDN + '/build/libv86.js');
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = CDN + '/build/libv86.js';
+      s.onload = function () { log('libv86.js 読み込み完了'); resolve(); };
+      s.onerror = function () { reject(new Error('libv86.js の読み込みに失敗（ネットワーク/CDN）')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function stopEmulator(reason) {
+    if (emulator) {
+      try { emulator.destroy(); } catch (e) {}
+      emulator = null;
+      log('エミュレータ停止' + (reason ? ': ' + reason : ''));
+    }
+    stopBtn.disabled = true;
+    fullBtn.disabled = true;
+    bootBtn.disabled = !isoFile;
+  }
+
+  bootBtn.addEventListener('click', function () {
+    if (!isoFile) return;
+    bootBtn.disabled = true;
+    var memMB = Number(memSelect.value);
+    log('起動準備: メモリ ' + memMB + 'MB / ISO ' + fmtSize(isoFile.size));
+    log('ISO全体をメモリへ読み込みます。端末の空きメモリが不足するとタブが落ちることがあります。');
+
+    loadEngine().then(function () {
+      return isoFile.arrayBuffer();
+    }).then(function (buffer) {
+      log('ISO読み込み完了（' + fmtSize(buffer.byteLength) + '）。エミュレータを生成します。');
+      placeholder.style.display = 'none';
+      screenEl.style.display = 'block';
+      var Starter = window.V86 || window.V86Starter;
+      if (!Starter) throw new Error('V86コンストラクタが見つかりません');
+      emulator = new Starter({
+        wasm_path: CDN + '/build/v86.wasm',
+        memory_size: memMB * 1024 * 1024,
+        vga_memory_size: 32 * 1024 * 1024,
+        screen_container: screenEl,
+        bios: { url: CDN_BIOS + '/seabios.bin' },
+        vga_bios: { url: CDN_BIOS + '/vgabios.bin' },
+        cdrom: { buffer: buffer },
+        autostart: true
+      });
+      stopBtn.disabled = false;
+      fullBtn.disabled = false;
+      emulator.add_listener('emulator-ready', function () {
+        log('emulator-ready: BIOS/ISOの読み込み完了。起動処理を開始します。');
+      });
+      emulator.add_listener('emulator-started', function () {
+        log('emulator-started: CPU実行開始。Androidのブート画面まで数分かかることがあります。');
+      });
+      emulator.add_listener('emulator-stopped', function () {
+        log('emulator-stopped');
+      });
+      var serialBuf = '';
+      emulator.add_listener('serial0-output-byte', function (byte) {
+        var ch = String.fromCharCode(byte);
+        if (ch === '\n') {
+          if (serialBuf.trim()) log('[serial] ' + serialBuf.trim());
+          serialBuf = '';
+        } else if (ch !== '\r') {
+          serialBuf += ch;
+          if (serialBuf.length > 200) { log('[serial] ' + serialBuf); serialBuf = ''; }
+        }
+      });
+    }).catch(function (err) {
+      log('エラー: ' + (err && err.message ? err.message : err));
+      log('考えられる原因: メモリ不足 / CDN到達不可 / ブラウザ非対応。PCのChrome/Edge/Firefoxで、メモリ512MB・4.4-r2 ISOで再試行してください。');
+      stopEmulator('起動失敗');
+    });
+  });
+
+  stopBtn.addEventListener('click', function () { stopEmulator('手動停止'); });
+  fullBtn.addEventListener('click', function () {
+    var wrap = document.getElementById('screenWrap');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (wrap.requestFullscreen) wrap.requestFullscreen();
+  });
+})();
+</script>
+</body>
+</html>
