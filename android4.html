@@ -30,7 +30,7 @@
     border-radius:999px; padding:12px 22px; font-size:16px; cursor:pointer; }
   .btn.primary { background:#d64541; border-color:#d64541; font-weight:700; }
   .btn:disabled { opacity:.45; cursor:default; }
-  #screenWrap { background:#000; border:1px solid #333845; border-radius:12px; overflow:hidden;
+  #screenWrap { touch-action:none; background:#000; border:1px solid #333845; border-radius:12px; overflow:hidden;
     min-height:240px; display:flex; align-items:center; justify-content:center; }
   #screen { position:relative; }
   #screen canvas { display:block; max-width:100%; height:auto; image-rendering:pixelated; }
@@ -40,6 +40,9 @@
     font:12px/1.7 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; word-break:break-all;
     max-height:300px; overflow:auto; }
   input[type=file] { display:none; }
+  #touchPad { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+  #touchPad .btn { padding:14px 18px; font-size:15px; min-width:64px; }
+  .touch-note { color:#8a8f98; font-size:13px; text-align:center; margin-top:8px; line-height:1.7; }
 </style>
 </head>
 <body>
@@ -86,6 +89,18 @@
     <div id="screenPlaceholder">ここにAndroidの画面が表示されます<br>画面をクリックするとキーボード・マウス操作が有効になります</div>
     <div id="screen" style="display:none"><div></div><canvas></canvas></div>
   </div>
+
+  <div id="touchPad">
+    <button class="btn" data-key="esc">戻る</button>
+    <button class="btn" data-key="home">ホーム</button>
+    <button class="btn" data-key="up">↑</button>
+    <button class="btn" data-key="down">↓</button>
+    <button class="btn" data-key="left">←</button>
+    <button class="btn" data-key="right">→</button>
+    <button class="btn" data-key="enter">決定</button>
+    <button class="btn" id="tapBtn">クリック</button>
+  </div>
+  <p class="touch-note">スマホ操作: 画面をなぞるとマウスカーソルが動き、タップでクリック。ボタンでも操作できます。</p>
 
   <h2 style="font-size:16px;margin:22px 0 8px">ログ</h2>
   <div id="log"></div>
@@ -336,6 +351,73 @@
   });
 
   stopBtn.addEventListener('click', function () { stopEmulator('手動停止'); });
+
+  // --- スマホ用タッチ操作 ---
+  function sendMouseDelta(dx, dy) {
+    if (!emulator) return;
+    if (emulator.bus && emulator.bus.send) {
+      emulator.bus.send('mouse-delta', [dx, dy, 0]);
+    }
+  }
+  function sendMouseClick(down) {
+    if (!emulator) return;
+    if (emulator.bus && emulator.bus.send) {
+      emulator.bus.send('mouse-click', [down, false, false]);
+    }
+  }
+  function sendKey(codes) {
+    if (!emulator || !emulator.keyboard_send_scancodes) return;
+    emulator.keyboard_send_scancodes(codes);
+    setTimeout(function () {
+      if (emulator && emulator.keyboard_send_scancodes) {
+        emulator.keyboard_send_scancodes(codes.map(function (c) {
+          return c === 0xE0 ? c : c + 0x80;
+        }));
+      }
+    }, 60);
+  }
+  var KEYMAP = {
+    esc: [0x01], enter: [0x1C],
+    up: [0xE0, 0x48], down: [0xE0, 0x50],
+    left: [0xE0, 0x4B], right: [0xE0, 0x4D],
+    home: [0xE0, 0x47]
+  };
+  document.querySelectorAll('#touchPad [data-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () { sendKey(KEYMAP[btn.getAttribute('data-key')]); });
+  });
+  document.getElementById('tapBtn').addEventListener('click', function () {
+    sendMouseClick(true);
+    setTimeout(function () { sendMouseClick(false); }, 80);
+  });
+  var touchLast = null, touchMoved = 0, touchStart = 0;
+  var wrapEl = document.getElementById('screenWrap');
+  wrapEl.addEventListener('touchstart', function (e) {
+    if (!emulator) return;
+    e.preventDefault();
+    var t = e.touches[0];
+    touchLast = { x: t.clientX, y: t.clientY };
+    touchMoved = 0;
+    touchStart = Date.now();
+  }, { passive: false });
+  wrapEl.addEventListener('touchmove', function (e) {
+    if (!emulator || !touchLast) return;
+    e.preventDefault();
+    var t = e.touches[0];
+    var dx = (t.clientX - touchLast.x) * 2;
+    var dy = (t.clientY - touchLast.y) * 2;
+    touchMoved += Math.abs(dx) + Math.abs(dy);
+    touchLast = { x: t.clientX, y: t.clientY };
+    sendMouseDelta(dx, dy);
+  }, { passive: false });
+  wrapEl.addEventListener('touchend', function (e) {
+    if (!emulator) return;
+    e.preventDefault();
+    if (touchMoved < 12 && Date.now() - touchStart < 400) {
+      sendMouseClick(true);
+      setTimeout(function () { sendMouseClick(false); }, 80);
+    }
+    touchLast = null;
+  }, { passive: false });
   fullBtn.addEventListener('click', function () {
     var wrap = document.getElementById('screenWrap');
     if (document.fullscreenElement) document.exitFullscreen();
