@@ -136,6 +136,9 @@
   var fullBtn = document.getElementById('fullBtn');
   var memSelect = document.getElementById('memSelect');
   var logEl = document.getElementById('log');
+  window.addEventListener('error', function (e) {
+    if (logEl) logEl.textContent += '\n[エラー] ' + e.message;
+  });
   var screenEl = document.getElementById('screen');
   var placeholder = document.getElementById('screenPlaceholder');
 
@@ -316,6 +319,8 @@
   }
 
   releaseBtn.addEventListener('click', function () {
+    releaseInfo.textContent = 'ボタン押下OK。ダウンロード開始…';
+    log('組み込みISOボタンが押されました');
     if (!EMBEDDED_ISO_URL) {
       log('ReleaseのISO URLが未設定です。GitHub ReleaseにISOを置いてURLを設定するか、?iso=URL を付けて開いてください。');
       releaseInfo.textContent = EMBEDDED_ISO_PARTS.length ? '分割ISO ' + EMBEDDED_ISO_PARTS.length + '部品' : 'android-x86-4.4-r4.iso（450MB）';
@@ -424,6 +429,7 @@
     else if (wrap.requestFullscreen) wrap.requestFullscreen();
   });
 })();
+  log('ページ準備OK（v3）。組み込みISOで起動を押してください。');
 </script>
 </body>
 </html>
