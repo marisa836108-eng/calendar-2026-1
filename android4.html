@@ -99,8 +99,11 @@
   var isoFile = null;
   // GitHub ReleaseにISOを置いたら、そのダウンロードURLをここに入れる。
   // 例: https://github.com/marisa836108-eng/calendar-2026-1/releases/download/android-4.4.4/android-x86-4.4.4.iso
-  var EMBEDDED_ISO_URL = "";
-  var EMBEDDED_ISO_NAME = "Android-x86 4.4.4 ISO (Release)";
+  var EMBEDDED_ISO_URL = "https://github.com/marisa836108-eng/calendar-2026-1/releases/download/Android4.4.4/android-x86-4.4-r4.iso";
+  var EMBEDDED_ISO_NAME = "android-x86-4.4-r4.iso（450MB・Release）";
+  // ISOを分割してリポジトリ内（同一オリジン）に置いた場合は、ここに部品URLを順番に入れる。
+  // 例: ["iso-parts/android-x86-4.4-r4.iso.001", "iso-parts/android-x86-4.4-r4.iso.002", ...]
+  var EMBEDDED_ISO_PARTS = [];
   var emulator = null;
 
   var drop = document.getElementById('drop');
@@ -112,7 +115,7 @@
   var isoUrlParam = new URLSearchParams(location.search).get('iso');
   if (isoUrlParam) EMBEDDED_ISO_URL = isoUrlParam;
   if (!EMBEDDED_ISO_URL) {
-    releaseInfo.textContent = 'ISO未設定（Releaseに置いたら有効化）';
+    releaseInfo.textContent = EMBEDDED_ISO_PARTS.length ? '分割ISO ' + EMBEDDED_ISO_PARTS.length + '部品' : 'android-x86-4.4-r4.iso（450MB）';
   }
   var stopBtn = document.getElementById('stopBtn');
   var fullBtn = document.getElementById('fullBtn');
@@ -300,11 +303,36 @@
   releaseBtn.addEventListener('click', function () {
     if (!EMBEDDED_ISO_URL) {
       log('ReleaseのISO URLが未設定です。GitHub ReleaseにISOを置いてURLを設定するか、?iso=URL を付けて開いてください。');
-      releaseInfo.textContent = 'ISO未設定（Releaseに置いたら有効化）';
+      releaseInfo.textContent = EMBEDDED_ISO_PARTS.length ? '分割ISO ' + EMBEDDED_ISO_PARTS.length + '部品' : 'android-x86-4.4-r4.iso（450MB）';
+      return;
+    }
+    if (EMBEDDED_ISO_PARTS.length) {
+      log('分割ISOを順番にダウンロードします: ' + EMBEDDED_ISO_PARTS.length + '部品');
+      var partsPromise = EMBEDDED_ISO_PARTS.reduce(function (chain, partUrl, i) {
+        return chain.then(function (buffers) {
+          releaseInfo.textContent = '部品 ' + (i + 1) + '/' + EMBEDDED_ISO_PARTS.length + ' ダウンロード中…';
+          return fetch(partUrl).then(function (res) {
+            if (!res.ok) throw new Error('部品ダウンロード失敗: ' + partUrl + ' HTTP ' + res.status);
+            return res.arrayBuffer();
+          }).then(function (buf) { buffers.push(buf); return buffers; });
+        });
+      }, Promise.resolve([])).then(function (buffers) {
+        var total = buffers.reduce(function (a, b) { return a + b.byteLength; }, 0);
+        var out = new Uint8Array(total);
+        var offset = 0;
+        buffers.forEach(function (b) { out.set(new Uint8Array(b), offset); offset += b.byteLength; });
+        var sig = String.fromCharCode.apply(null, out.slice(32769, 32774));
+        if (sig !== 'CD001') throw new Error('結合したISOにISO9660署名(CD001)がありません');
+        log('分割ISO結合OK: ' + fmtSize(total));
+        return out.buffer;
+      });
+      bootWithBuffer(partsPromise, EMBEDDED_ISO_NAME);
       return;
     }
     log('ReleaseからISOをダウンロードします: ' + EMBEDDED_ISO_URL);
-    bootWithBuffer(fetchIsoWithProgress(EMBEDDED_ISO_URL), EMBEDDED_ISO_NAME);
+    bootWithBuffer(fetchIsoWithProgress(EMBEDDED_ISO_URL).catch(function (err) {
+      throw new Error(err.message + '（GitHub Releaseの添付ファイルはCORS許可が無いため、ブラウザから直接読めない可能性があります。その場合はISOを分割してリポジトリ内に置く方式に切り替えます）');
+    }), EMBEDDED_ISO_NAME);
   });
 
   stopBtn.addEventListener('click', function () { stopEmulator('手動停止'); });
