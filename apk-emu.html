@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>APKエミュレータ（試験的）</title>
+<meta name="description" content="ブラウザ内でAPKを解析し、Dalvikバイトコードの一部を実行する試験的エミュレータ。ファイルは端末内だけで処理します。">
+<meta name="theme-color" content="#faf7f2">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg:#faf7f2; --ink:#22252a; --muted:#8a8f98; --faint:#c9ccd1; --accent:#d64541; --card:#ffffff; --code:#f1ede4; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17181c; --ink:#f2f0eb; --muted:#9aa0aa; --faint:#4a4e57; --card:#23252b; --code:#101114; }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 18px 44px; }
+  .app-name { font-size:15px; font-weight:700; }
+  .app-name a { color:inherit; text-decoration:none; }
+  h1 { font-size:34px; margin:12px 0 4px; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:var(--accent);
+    border-radius:999px; padding:2px 9px; vertical-align:6px; margin-left:8px; }
+  .subtitle, .note { color:var(--muted); font-size:13px; line-height:1.7; }
+  section { background:var(--card); border:1px solid var(--faint); border-radius:18px; padding:18px; margin-top:16px; }
+  section h2 { font-size:17px; margin:0 0 12px; color:var(--accent); }
+  .btn { appearance:none; border:1px solid var(--faint); background:var(--card); color:var(--ink);
+    border-radius:999px; padding:12px 20px; font-size:15px; cursor:pointer; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
+  .btn:active { opacity:.75; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--faint); vertical-align:top; }
+  th { color:var(--muted); white-space:nowrap; width:7em; }
+  pre { background:var(--code); border-radius:12px; padding:14px; overflow:auto;
+    font-size:13px; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+  #log { max-height:220px; }
+  details { border-bottom:1px solid var(--faint); padding:8px 2px; }
+  summary { cursor:pointer; font-size:14px; word-break:break-all; }
+  details ul { margin:8px 0 4px; padding-left:18px; font-size:13px; }
+  code { font-family:ui-monospace,Menlo,Consolas,monospace; word-break:break-all; }
+  .tag { background:var(--accent); color:#fff; border-radius:999px; padding:1px 7px; font-size:11px; }
+  select, input { width:100%; padding:11px; border:1px solid var(--faint); border-radius:10px;
+    background:var(--card); color:var(--ink); font-size:15px; margin:6px 0 12px; }
+  label { display:block; font-size:13px; color:var(--muted); }
+  .err { color:var(--accent); }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="app-name"><a href="./">← アプリ一覧</a></div>
+  <h1>APKエミュレータ<span class="badge">試験的</span></h1>
+  <p class="subtitle">APKをブラウザ内で解析し、中のDalvikバイトコード（classes.dex）を実際に実行します。
+  ファイルはこの端末の中だけで一時的に読み込み、どこにも送信されません。</p>
+
+  <section>
+    <h2>APKを読み込む</h2>
+    <div class="row">
+      <button class="btn primary" id="bundledBtn">同梱の2026.1カレンダーAPKで試す</button>
+      <label class="btn" for="fileInput">APKファイルを選ぶ</label>
+      <input type="file" id="fileInput" accept=".apk,application/vnd.android.package-archive">
+    </div>
+    <p class="note">PCではドラッグ＆ドロップもできます。</p>
+    <div id="summary"><p class="note">まだ読み込んでいません。</p></div>
+  </section>
+
+  <section id="demo" style="display:none">
+    <h2>実行結果（APK内のコードを実行）</h2>
+    <pre id="result">-</pre>
+  </section>
+
+  <section id="runner" style="display:none">
+    <h2>staticメソッドを実行</h2>
+    <p class="note">引数が数値・文字列だけのstaticメソッドを選んで実行できます。未対応のopcodeやAPIに当たると、正直にエラーを表示します。</p>
+    <select id="methodSelect"></select>
+    <div id="argInputs"></div>
+    <button class="btn primary" id="runBtn">実行</button>
+  </section>
+
+  <section>
+    <h2>クラス／メソッド一覧</h2>
+    <div id="classes"><p class="note">APKを読み込むと表示されます。</p></div>
+  </section>
+
+  <section>
+    <h2>ログ</h2>
+    <pre id="log"></pre>
+  </section>
+
+  <section>
+    <h2>できること・できないこと</h2>
+    <p class="note">
+      できること：APK（ZIP）の展開、AndroidManifest.xmlの解析、classes.dexのクラス／メソッド列挙、
+      純粋な計算ロジック（数値・文字列・配列・Mapなど）のDalvikバイトコード実行。
+      String / StringBuilder / Math / HashMap / TreeMap / ArrayList など一部のJava APIはスタブ実装しています。<br>
+      できないこと：Androidの画面（Activity / View）の表示、AndroidフレームワークAPI、ネイティブコード（.so）、
+      try/catch、multidexの2つ目以降。未対応のものは成功したふりをせずエラーになります。
+      つまり「アプリをそのまま起動する」段階ではなく、「APKの中の計算部分をブラウザで動かす」試作品です。
+    </p>
+  </section>
+</main>
+<script>
+'use strict';
+/* ===== APK emulator core: ZIP + AXML + DEX + Dalvik interpreter subset ===== */
+class Wide {
+  constructor(bits) { this.bits = BigInt.asUintN(64, BigInt(bits)); }
+  static fromLong(v) { return new Wide(BigInt.asUintN(64, BigInt(v))); }
+  static fromDouble(d) {
+    const b = new ArrayBuffer(8); const dv = new DataView(b);
+    dv.setFloat64(0, d, true); return new Wide(dv.getBigUint64(0, true));
+  }
+  toLong() { return BigInt.asIntN(64, this.bits); }
+  toDouble() {
+    const b = new ArrayBuffer(8); const dv = new DataView(b);
+    dv.setBigUint64(0, this.bits, true); return dv.getFloat64(0, true);
+  }
+}
+function asLong(v) {
+  if (v instanceof Wide) return v.toLong();
+  if (typeof v === 'bigint') return BigInt.asIntN(64, v);
+  return BigInt(v | 0);
+}
+function asDouble(v) { return v instanceof Wide ? v.toDouble() : Number(v); }
+function f32FromBits(i) {
+  const b = new ArrayBuffer(4); const dv = new DataView(b);
+  dv.setInt32(0, i | 0, true); return dv.getFloat32(0, true);
+}
+function bitsFromF32(f) {
+  const b = new ArrayBuffer(4); const dv = new DataView(b);
+  dv.setFloat32(0, f, true); return dv.getInt32(0, true);
+}
+function int32(v) { return v | 0; }
+function javaDivInt(a, b) {
+  if (b === 0) throw new Error('ArithmeticException: / by zero');
+  return int32(Math.trunc(a / b));
+}
+function javaRemInt(a, b) {
+  if (b === 0) throw new Error('ArithmeticException: / by zero');
+  return int32(a % b);
+}
+function javaDivLong(a, b) {
+  if (b === 0n) throw new Error('ArithmeticException: / by zero');
+  return BigInt.asIntN(64, a / b);
+}
+function javaRemLong(a, b) {
+  if (b === 0n) throw new Error('ArithmeticException: / by zero');
+  return BigInt.asIntN(64, a % b);
+}
+
+/* ---------- ZIP ---------- */
+async function inflateRaw(bytes) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('このブラウザは DecompressionStream 非対応のため、圧縮されたAPK内ファイル（deflate）を展開できません。');
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function parseZipEntries(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  const minPos = Math.max(0, bytes.length - 22 - 65536);
+  for (let i = bytes.length - 22; i >= minPos; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('ZIPの終端レコード（EOCD）が見つかりません。APKファイルではない可能性があります。');
+  const count = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const entries = new Map();
+  const dec = new TextDecoder('utf-8');
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('ZIP中央ディレクトリが壊れています。');
+    const method = dv.getUint16(off + 10, true);
+    const compSize = dv.getUint32(off + 20, true);
+    const size = dv.getUint32(off + 24, true);
+    const nameLen = dv.getUint16(off + 28, true);
+    const extraLen = dv.getUint16(off + 30, true);
+    const commentLen = dv.getUint16(off + 32, true);
+    const localOff = dv.getUint32(off + 42, true);
+    const name = dec.decode(bytes.subarray(off + 46, off + 46 + nameLen));
+    entries.set(name, { name, method, compSize, size, localOff });
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+async function extractZipEntry(bytes, entry) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const off = entry.localOff;
+  if (dv.getUint32(off, true) !== 0x04034b50) throw new Error('ZIPローカルヘッダが壊れています: ' + entry.name);
+  const nameLen = dv.getUint16(off + 26, true);
+  const extraLen = dv.getUint16(off + 28, true);
+  const dataStart = off + 30 + nameLen + extraLen;
+  const comp = bytes.subarray(dataStart, dataStart + entry.compSize);
+  if (entry.method === 0) return comp.slice();
+  if (entry.method === 8) return inflateRaw(comp);
+  throw new Error('未対応のZIP圧縮方式 method=' + entry.method + '（' + entry.name + '）');
+}
+
+/* ---------- Binary AndroidManifest.xml (AXML) ---------- */
+function parseAxml(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const result = { packageName: null, versionCode: null, versionName: null, minSdk: null, targetSdk: null };
+  if (bytes.length < 8 || dv.getUint16(0, true) !== 0x0003) return result;
+  let strings = [];
+  function readStringPool(off) {
+    const headerSize = dv.getUint16(off + 2, true);
+    const stringCount = dv.getUint32(off + 8, true);
+    const flags = dv.getUint32(off + 16, true);
+    const stringsStart = dv.getUint32(off + 20, true);
+    const utf8 = (flags & 0x100) !== 0;
+    const out = [];
+    for (let i = 0; i < stringCount; i++) {
+      const rel = dv.getUint32(off + headerSize + i * 4, true);
+      let p = off + stringsStart + rel;
+      if (utf8) {
+        // u16 length (maybe 2 bytes), u8 length (maybe 2 bytes), then bytes
+        let len16 = bytes[p++]; if (len16 & 0x80) { len16 = ((len16 & 0x7f) << 8) | bytes[p++]; }
+        let len8 = bytes[p++]; if (len8 & 0x80) { len8 = ((len8 & 0x7f) << 8) | bytes[p++]; }
+        out.push(new TextDecoder('utf-8').decode(bytes.subarray(p, p + len8)));
+      } else {
+        let len = dv.getUint16(p, true); p += 2;
+        if (len & 0x8000) { len = ((len & 0x7fff) << 16) | dv.getUint16(p, true); p += 2; }
+        let s = '';
+        for (let j = 0; j < len; j++) s += String.fromCharCode(dv.getUint16(p + j * 2, true));
+        out.push(s);
+      }
+    }
+    return out;
+  }
+  let off = dv.getUint16(2, true);
+  while (off + 8 <= bytes.length) {
+    const type = dv.getUint16(off, true);
+    const size = dv.getUint32(off + 4, true);
+    if (size <= 0) break;
+    if (type === 0x0001) {
+      strings = readStringPool(off);
+    } else if (type === 0x0102) { // start element
+      const nameIdx = dv.getUint32(off + 20, true);
+      const attrStart = dv.getUint16(off + 24, true);
+      const attrSize = dv.getUint16(off + 26, true);
+      const attrCount = dv.getUint16(off + 28, true);
+      const elemName = strings[nameIdx] || '';
+      for (let i = 0; i < attrCount; i++) {
+        const a = off + 16 + attrStart + i * attrSize;
+        const aName = strings[dv.getUint32(a + 4, true)] || '';
+        const rawIdx = dv.getUint32(a + 8, true);
+        const dataType = bytes[a + 15];
+        const data = dv.getUint32(a + 16, true);
+        const raw = rawIdx !== 0xffffffff ? strings[rawIdx] : null;
+        const value = raw !== null && raw !== undefined ? raw
+          : (dataType === 0x03 ? strings[data] : data);
+        if (elemName === 'manifest' && aName === 'package') result.packageName = value;
+        if (elemName === 'manifest' && aName === 'versionCode') result.versionCode = value;
+        if (elemName === 'manifest' && aName === 'versionName') result.versionName = value;
+        if (elemName === 'uses-sdk' && aName === 'minSdkVersion') result.minSdk = value;
+        if (elemName === 'uses-sdk' && aName === 'targetSdkVersion') result.targetSdk = value;
+      }
+    }
+    off += size;
+  }
+  return result;
+}
+
+/* ---------- DEX ---------- */
+class Dex {
+  constructor(bytes) {
+    this.bytes = bytes;
+    this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const magic = String.fromCharCode(...bytes.subarray(0, 4));
+    if (magic !== 'dex\n') throw new Error('classes.dex のマジックが不正です。');
+    this.version = String.fromCharCode(...bytes.subarray(4, 7));
+    const u32 = (o) => this.dv.getUint32(o, true);
+    this.stringIdsOff = u32(0x3c); this.stringIdsSize = u32(0x38);
+    this.typeIdsOff = u32(0x44); this.typeIdsSize = u32(0x40);
+    this.protoIdsOff = u32(0x4c); this.protoIdsSize = u32(0x48);
+    this.fieldIdsOff = u32(0x54); this.fieldIdsSize = u32(0x50);
+    this.methodIdsOff = u32(0x5c); this.methodIdsSize = u32(0x58);
+    this.classDefsOff = u32(0x64); this.classDefsSize = u32(0x60);
+    this.strings = [];
+    for (let i = 0; i < this.stringIdsSize; i++) {
+      this.strings.push(this.readDexString(u32(this.stringIdsOff + i * 4)));
+    }
+    this.types = [];
+    for (let i = 0; i < this.typeIdsSize; i++) {
+      this.types.push(this.strings[u32(this.typeIdsOff + i * 4)]);
+    }
+    this.protos = [];
+    for (let i = 0; i < this.protoIdsSize; i++) {
+      const o = this.protoIdsOff + i * 12;
+      const returnType = this.types[this.dv.getUint16(o + 4, true)];
+      const paramsOff = u32(o + 8);
+      const params = [];
+      if (paramsOff) {
+        const n = u32(paramsOff);
+        for (let j = 0; j < n; j++) params.push(this.types[this.dv.getUint16(paramsOff + 4 + j * 2, true)]);
+      }
+      this.protos.push({ shorty: this.strings[u32(o)], returnType, params,
+        descriptor: '(' + params.join('') + ')' + returnType });
+    }
+    this.fields = [];
+    for (let i = 0; i < this.fieldIdsSize; i++) {
+      const o = this.fieldIdsOff + i * 8;
+      this.fields.push({
+        classDesc: this.types[this.dv.getUint16(o, true)],
+        type: this.types[this.dv.getUint16(o + 2, true)],
+        name: this.strings[u32(o + 4)],
+      });
+    }
+    this.methods = [];
+    for (let i = 0; i < this.methodIdsSize; i++) {
+      const o = this.methodIdsOff + i * 8;
+      const proto = this.protos[this.dv.getUint16(o + 2, true)];
+      this.methods.push({
+        classDesc: this.types[this.dv.getUint16(o, true)],
+        proto, name: this.strings[u32(o + 4)],
+      });
+    }
+    this.classes = new Map();
+    for (let i = 0; i < this.classDefsSize; i++) {
+      const o = this.classDefsOff + i * 32;
+      const classDesc = this.types[u32(o)];
+      const superclassIdx = u32(o + 8);
+      const interfacesOff = u32(o + 12);
+      const interfaces = [];
+      if (interfacesOff) {
+        const n = u32(interfacesOff);
+        for (let j = 0; j < n; j++) interfaces.push(this.types[this.dv.getUint16(interfacesOff + 4 + j * 2, true)]);
+      }
+      const cls = {
+        desc: classDesc,
+        access: u32(o + 4),
+        superclass: superclassIdx === 0xffffffff ? null : this.types[superclassIdx],
+        interfaces,
+        staticFields: [], instanceFields: [], directMethods: [], virtualMethods: [],
+        staticValuesOff: u32(o + 28),
+      };
+      const classDataOff = u32(o + 24);
+      if (classDataOff) this.parseClassData(cls, classDataOff);
+      this.classes.set(classDesc, cls);
+    }
+  }
+  readUleb(off) {
+    let result = 0, shift = 0, p = off;
+    for (;;) {
+      const b = this.bytes[p++];
+      result |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) break;
+      shift += 7;
+    }
+    return [result >>> 0, p];
+  }
+  readDexString(off) {
+    const [, p0] = this.readUleb(off);
+    let p = p0;
+    const bytes = [];
+    while (this.bytes[p] !== 0) bytes.push(this.bytes[p++]);
+    // MUTF-8: decode standard UTF-8; surrogate pairs come as two 3-byte seqs.
+    const s = new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+    return s.replace(/\u0000/g, '\0');
+  }
+  parseClassData(cls, off) {
+    let p = off;
+    const read = () => { const [v, np] = this.readUleb(p); p = np; return v; };
+    const staticCount = read(), instanceCount = read(), directCount = read(), virtualCount = read();
+    let idx = 0;
+    for (let i = 0; i < staticCount; i++) {
+      idx += read(); const access = read();
+      cls.staticFields.push({ ...this.fields[idx], access, index: idx });
+    }
+    idx = 0;
+    for (let i = 0; i < instanceCount; i++) {
+      idx += read(); const access = read();
+      cls.instanceFields.push({ ...this.fields[idx], access, index: idx });
+    }
+    const readMethods = (count, out) => {
+      let midx = 0;
+      for (let i = 0; i < count; i++) {
+        midx += read(); const access = read(); const codeOff = read();
+        const m = this.methods[midx];
+        out.push({ ...m, access, codeOff, index: midx, owner: cls.desc });
+      }
+    };
+    readMethods(directCount, cls.directMethods);
+    readMethods(virtualCount, cls.virtualMethods);
+  }
+  readEncodedArray(off) {
+    let p = off;
+    const [count, np] = this.readUleb(p); p = np;
+    const values = [];
+    for (let i = 0; i < count; i++) {
+      const [v, np2] = this.readEncodedValue(p); p = np2; values.push(v);
+    }
+    return values;
+  }
+  readEncodedValue(off) {
+    const header = this.bytes[off];
+    const type = header & 0x1f;
+    const arg = header >> 5;
+    let p = off + 1;
+    const readBytes = (n, signed) => {
+      let v = 0n;
+      for (let i = n - 1; i >= 0; i--) v = (v << 8n) | BigInt(this.bytes[p + i]);
+      p += n;
+      if (signed && n > 0 && (this.bytes[p - 1] & 0x80)) v -= 1n << BigInt(n * 8);
+      return v;
+    };
+    switch (type) {
+      case 0x00: return [Number(readBytes(arg + 1, true)), p]; // byte/int-ish handled by caller type
+      case 0x02: return [Number(readBytes(arg + 1, true)), p]; // short
+      case 0x03: return [Number(readBytes(arg + 1, true)), p]; // char
+      case 0x04: return [Number(readBytes(arg + 1, true)), p]; // int
+      case 0x06: return [readBytes(arg + 1, true), p]; // long
+      case 0x10: { // float: right-extended
+        let bits = 0;
+        for (let i = 0; i <= arg; i++) bits |= this.bytes[p + i] << (24 - i * 8);
+        return [f32FromBits(bits), p + arg + 1];
+      }
+      case 0x11: { // double
+        let bits = 0n;
+        for (let i = 0; i <= arg; i++) bits |= BigInt(this.bytes[p + i]) << BigInt(56 - i * 8);
+        return [new Wide(bits).toDouble(), p + arg + 1];
+      }
+      case 0x17: return [this.strings[Number(readBytes(arg + 1, false))], p];
+      case 0x18: return [this.types[Number(readBytes(arg + 1, false))], p];
+      case 0x1c: return [this.readEncodedArray(p), this.encodedArrayEnd(p)];
+      case 0x1d: return [null, p];
+      case 0x1e: return [null, p];
+      case 0x1f: return [arg !== 0 ? 1 : 0, p];
+      default:
+        throw new Error('未対応の encoded_value type=0x' + type.toString(16));
+    }
+  }
+  encodedArrayEnd(off) {
+    let p = off;
+    const [count, np] = this.readUleb(p); p = np;
+    for (let i = 0; i < count; i++) { const [, np2] = this.readEncodedValue(p); p = np2; }
+    return p;
+  }
+}
+
+/* ---------- Interpreter ---------- */
+const STUB_SUPER = {
+  'Ljava/lang/StringBuilder;': 'Ljava/lang/Object;',
+  'Ljava/lang/String;': 'Ljava/lang/Object;',
+  'Ljava/util/HashMap;': 'Ljava/lang/Object;',
+  'Ljava/util/TreeMap;': 'Ljava/lang/Object;',
+  'Ljava/util/ArrayList;': 'Ljava/lang/Object;',
+  'Ljava/util/HashSet;': 'Ljava/lang/Object;',
+  'Ljava/lang/Integer;': 'Ljava/lang/Object;',
+  'Ljava/lang/Long;': 'Ljava/lang/Object;',
+  'Ljava/lang/Double;': 'Ljava/lang/Object;',
+  'Ljava/lang/Boolean;': 'Ljava/lang/Object;',
+  'Ljava/util/Calendar;': 'Ljava/lang/Object;',
+};
+function isWideType(t) { return t === 'J' || t === 'D'; }
+function defaultValue(t) {
+  if (t === 'J') return Wide.fromLong(0n);
+  if (t === 'D') return Wide.fromDouble(0);
+  if (t === 'F' || t === 'I' || t === 'Z' || t === 'B' || t === 'C' || t === 'S') return 0;
+  return null;
+}
+function canonicalKey(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'string') return 'str:' + v;
+  if (typeof v === 'number' || typeof v === 'bigint') return 'num:' + v;
+  if (v instanceof Wide) return 'wide:' + v.bits;
+  if (v && v.__cls) {
+    if (v.__cls === 'Ljava/lang/StringBuilder;') return 'sb:' + v.buf;
+    const parts = Object.keys(v.fields || {}).sort().map(k => {
+      const fv = v.fields[k];
+      return k + '=' + (fv instanceof Wide ? fv.bits : String(fv));
+    });
+    return v.__cls + '{' + parts.join(',') + '}';
+  }
+  return 'obj:' + String(v);
+}
+function displayValue(v, interp) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'string') return v;
+  if (v instanceof Wide) return v.toLong().toString();
+  if (typeof v === 'number' || typeof v === 'bigint') return String(v);
+  if (v && v.__cls === 'Ljava/lang/StringBuilder;') return v.buf;
+  if (v && (v.__cls === 'Ljava/util/HashMap;' || v.__cls === 'Ljava/util/TreeMap;')) {
+    const lines = [];
+    for (const [k, val] of v.map.values()) lines.push(displayValue(k, interp) + ' = ' + displayValue(val, interp));
+    return v.__cls + ' size=' + v.map.size + (lines.length ? '\n' + lines.join('\n') : '');
+  }
+  if (v && v.__cls) {
+    // try toString() if defined in dex
+    if (interp) {
+      try {
+        const s = interp.invokeVirtual(v, 'toString', '()Ljava/lang/String;', []);
+        if (typeof s === 'string') return s;
+      } catch (e) { /* fall through */ }
+    }
+    const parts = Object.entries(v.fields || {}).map(([k, fv]) =>
+      k.split('.').pop().split(':')[0] + '=' + displayValue(fv, null));
+    return v.__cls.replace(/^L|;$/g, '').replace(/\//g, '.') + '{' + parts.join(', ') + '}';
+  }
+  return String(v);
+}
+
+class Interpreter {
+  constructor(dex, log) {
+    this.dex = dex;
+    this.log = log || (() => {});
+    this.staticFields = new Map();
+    this.initialized = new Set();
+    this.steps = 0;
+    this.maxSteps = 5000000;
+  }
+  fieldKey(f) { return f.classDesc + '.' + f.name + ':' + f.type; }
+  ensureClassInit(desc) {
+    if (this.initialized.has(desc)) return;
+    this.initialized.add(desc);
+    const cls = this.dex.classes.get(desc);
+    if (!cls) return;
+    if (cls.superclass) this.ensureClassInit(cls.superclass);
+    if (cls.staticValuesOff) {
+      const values = this.dex.readEncodedArray(cls.staticValuesOff);
+      cls.staticFields.forEach((f, i) => {
+        if (i < values.length) {
+          let v = values[i];
+          if (f.type === 'J' && typeof v === 'bigint') v = Wide.fromLong(v);
+          if (f.type === 'D' && typeof v === 'number') v = Wide.fromDouble(v);
+          this.staticFields.set(this.fieldKey(f), v);
+        }
+      });
+    }
+    const clinit = cls.directMethods.find(m => m.name === '<clinit>');
+    if (clinit) this.execute(clinit, null, []);
+  }
+  findMethod(desc, name, protoDesc) {
+    let cur = desc;
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const cls = this.dex.classes.get(cur);
+      if (!cls) break;
+      const m = [...cls.directMethods, ...cls.virtualMethods]
+        .find(mm => mm.name === name && mm.proto.descriptor === protoDesc);
+      if (m) return m;
+      // interfaces
+      for (const iface of cls.interfaces) {
+        const im = this.findMethod(iface, name, protoDesc);
+        if (im) return im;
+      }
+      cur = cls.superclass;
+    }
+    return null;
+  }
+  isInstance(obj, desc) {
+    if (obj === null || obj === undefined) return 0;
+    if (desc === 'Ljava/lang/Object;') return 1;
+    if (typeof obj === 'string') return desc === 'Ljava/lang/String;' || desc === 'Ljava/lang/CharSequence;' ? 1 : 0;
+    if (obj && obj.__array) return desc === obj.__cls || desc === 'Ljava/lang/Object;' ? 1 : 0;
+    let cur = obj && obj.__cls;
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      if (cur === desc) return 1;
+      seen.add(cur);
+      const cls = this.dex.classes.get(cur);
+      if (cls) {
+        if (cls.interfaces.includes(desc)) return 1;
+        cur = cls.superclass;
+      } else {
+        cur = STUB_SUPER[cur] || null;
+      }
+    }
+    return 0;
+  }
+  newObject(desc) {
+    if (desc === 'Ljava/lang/StringBuilder;') return { __cls: desc, buf: '', fields: {} };
+    if (desc === 'Ljava/util/HashMap;' || desc === 'Ljava/util/TreeMap;') return { __cls: desc, map: new Map(), fields: {} };
+    if (desc === 'Ljava/util/ArrayList;' || desc === 'Ljava/util/HashSet;') return { __cls: desc, items: [], fields: {} };
+    return { __cls: desc, fields: {} };
+  }
+  invokeStatic(desc, name, protoDesc, args) {
+    this.ensureClassInit(desc);
+    const m = this.findMethod(desc, name, protoDesc);
+    if (m) return this.execute(m, null, args);
+    return this.stub(desc, name, protoDesc, null, args);
+  }
+  invokeVirtual(receiver, name, protoDesc, args) {
+    if (receiver === null || receiver === undefined) {
+      throw new Error('NullPointerException: ' + name + protoDesc + ' を null に対して呼びました');
+    }
+    const desc = typeof receiver === 'string' ? 'Ljava/lang/String;' : receiver.__cls;
+    const m = desc ? this.findMethod(desc, name, protoDesc) : null;
+    if (m) return this.execute(m, receiver, args);
+    return this.stub(desc, name, protoDesc, receiver, args);
+  }
+  invokeDirect(desc, name, protoDesc, receiver, args) {
+    const cls = this.dex.classes.get(desc);
+    if (cls) {
+      const m = [...cls.directMethods, ...cls.virtualMethods]
+        .find(mm => mm.name === name && mm.proto.descriptor === protoDesc);
+      if (m) return this.execute(m, receiver, args);
+    }
+    return this.stub(desc, name, protoDesc, receiver, args);
+  }
+
+  stub(desc, name, protoDesc, receiver, args) {
+    const key = desc + '->' + name + protoDesc;
+    const a = args;
+    const str = (v) => v === null || v === undefined ? 'null' : displayValue(v, this);
+    // Object
+    if (name === '<init>' && (desc === 'Ljava/lang/Object;' || !this.dex.classes.has(desc))) return undefined;
+    if (name === 'toString' && protoDesc === '()Ljava/lang/String;') return str(receiver);
+    if (name === 'hashCode' && protoDesc === '()I') {
+      const s = canonicalKey(receiver); let h = 0;
+      for (let i = 0; i < s.length; i++) h = int32(h * 31 + s.charCodeAt(i));
+      return h;
+    }
+    if (name === 'equals' && protoDesc === '(Ljava/lang/Object;)Z') {
+      return canonicalKey(receiver) === canonicalKey(a[0]) ? 1 : 0;
+    }
+    // StringBuilder
+    if (desc === 'Ljava/lang/StringBuilder;') {
+      if (name === '<init>') { receiver.buf = a.length && typeof a[0] === 'string' ? a[0] : ''; return undefined; }
+      if (name === 'append') {
+        const t = protoDesc.slice(1, protoDesc.indexOf(')'));
+        let s;
+        if (t === 'J') s = asLong(a[0]).toString();
+        else if (t === 'D') s = String(asDouble(a[0]));
+        else if (t === 'F') s = String(f32FromBits(a[0]));
+        else if (t === 'Z') s = a[0] ? 'true' : 'false';
+        else if (t === 'C') s = String.fromCharCode(a[0] & 0xffff);
+        else s = str(a[0]);
+        receiver.buf += s;
+        return receiver;
+      }
+      if (name === 'toString') return receiver.buf;
+      if (name === 'length') return receiver.buf.length;
+    }
+    // String
+    if (desc === 'Ljava/lang/String;') {
+      if (name === 'valueOf') {
+        const t = protoDesc.slice(1, protoDesc.indexOf(')'));
+        if (t === 'J') return asLong(a[0]).toString();
+        if (t === 'D') return String(asDouble(a[0]));
+        if (t === 'F') return String(f32FromBits(a[0]));
+        if (t === 'Z') return a[0] ? 'true' : 'false';
+        if (t === 'C') return String.fromCharCode(a[0] & 0xffff);
+        return str(a[0]);
+      }
+      if (name === 'length') return receiver.length;
+      if (name === 'isEmpty') return receiver.length === 0 ? 1 : 0;
+      if (name === 'charAt') return receiver.charCodeAt(a[0]);
+      if (name === 'equals') return receiver === a[0] ? 1 : 0;
+      if (name === 'equalsIgnoreCase') return typeof a[0] === 'string' && receiver.toLowerCase() === a[0].toLowerCase() ? 1 : 0;
+      if (name === 'startsWith') return receiver.startsWith(a[0]) ? 1 : 0;
+      if (name === 'endsWith') return receiver.endsWith(a[0]) ? 1 : 0;
+      if (name === 'contains') return receiver.includes(a[0]) ? 1 : 0;
+      if (name === 'indexOf') return receiver.indexOf(a[0]);
+      if (name === 'substring') return a.length > 1 ? receiver.substring(a[0], a[1]) : receiver.substring(a[0]);
+      if (name === 'trim') return receiver.trim();
+      if (name === 'concat') return receiver + a[0];
+      if (name === 'compareTo') return receiver < a[0] ? -1 : receiver > a[0] ? 1 : 0;
+      if (name === 'format') throw new Error('未対応API: String.format');
+    }
+    // Math
+    if (desc === 'Ljava/lang/Math;') {
+      const d = (v) => asDouble(v);
+      switch (name) {
+        case 'floor': return Wide.fromDouble(Math.floor(d(a[0])));
+        case 'ceil': return Wide.fromDouble(Math.ceil(d(a[0])));
+        case 'round': return protoDesc.startsWith('(D)') ? Wide.fromLong(BigInt(Math.round(d(a[0])))) : Math.round(f32FromBits(a[0]));
+        case 'abs': return protoDesc.startsWith('(J)') ? Wide.fromLong(asLong(a[0]) < 0n ? -asLong(a[0]) : asLong(a[0]))
+          : protoDesc.startsWith('(D)') ? Wide.fromDouble(Math.abs(d(a[0])))
+          : protoDesc.startsWith('(F)') ? bitsFromF32(Math.abs(f32FromBits(a[0]))) : Math.abs(a[0]);
+        case 'max': case 'min': {
+          const fn = name === 'max' ? Math.max : Math.min;
+          if (protoDesc.startsWith('(J')) return Wide.fromLong(fn(Number(asLong(a[0])), Number(asLong(a[1]))));
+          if (protoDesc.startsWith('(D')) return Wide.fromDouble(fn(d(a[0]), d(a[1])));
+          if (protoDesc.startsWith('(F')) return bitsFromF32(fn(f32FromBits(a[0]), f32FromBits(a[1])));
+          return fn(a[0], a[1]);
+        }
+        case 'sqrt': return Wide.fromDouble(Math.sqrt(d(a[0])));
+        case 'pow': return Wide.fromDouble(Math.pow(d(a[0]), d(a[1])));
+        case 'sin': return Wide.fromDouble(Math.sin(d(a[0])));
+        case 'cos': return Wide.fromDouble(Math.cos(d(a[0])));
+        case 'tan': return Wide.fromDouble(Math.tan(d(a[0])));
+        case 'log': return Wide.fromDouble(Math.log(d(a[0])));
+        case 'exp': return Wide.fromDouble(Math.exp(d(a[0])));
+        case 'floorDiv': return protoDesc.startsWith('(J')
+          ? Wide.fromLong(javaDivLong(asLong(a[0]), asLong(a[1])) - ((asLong(a[0]) % asLong(a[1]) !== 0n && ((asLong(a[0]) < 0n) !== (asLong(a[1]) < 0n))) ? 1n : 0n))
+          : Math.floor(a[0] / a[1]);
+        case 'floorMod': return protoDesc.startsWith('(J')
+          ? Wide.fromLong(((asLong(a[0]) % asLong(a[1])) + asLong(a[1])) % asLong(a[1]))
+          : ((a[0] % a[1]) + a[1]) % a[1];
+      }
+    }
+    if (desc === 'Ljava/lang/Double;') {
+      if (name === 'isNaN') return Number.isNaN(asDouble(a[0])) ? 1 : 0;
+      if (name === 'isInfinite') return !Number.isFinite(asDouble(a[0])) && !Number.isNaN(asDouble(a[0])) ? 1 : 0;
+      if (name === 'parseDouble') return Wide.fromDouble(parseFloat(a[0]));
+      if (name === 'valueOf') return { __cls: desc, fields: {}, value: asDouble(a[0]) };
+      if (name === 'doubleValue') return Wide.fromDouble(receiver.value);
+    }
+    if (desc === 'Ljava/lang/Float;') {
+      if (name === 'isNaN') return Number.isNaN(f32FromBits(a[0])) ? 1 : 0;
+      if (name === 'parseFloat') return bitsFromF32(parseFloat(a[0]));
+    }
+    if (desc === 'Ljava/lang/Integer;') {
+      if (name === 'parseInt') return parseInt(a[0], a[1] || 10) | 0;
+      if (name === 'valueOf') return { __cls: desc, fields: {}, value: typeof a[0] === 'string' ? parseInt(a[0], 10) : a[0] };
+      if (name === 'intValue') return receiver.value | 0;
+      if (name === 'toString') return String(a.length ? a[0] : receiver.value);
+    }
+    if (desc === 'Ljava/lang/Long;') {
+      if (name === 'parseLong') return Wide.fromLong(BigInt(a[0]));
+      if (name === 'valueOf') return { __cls: desc, fields: {}, value: asLong(a[0]) };
+      if (name === 'longValue') return Wide.fromLong(receiver.value);
+      if (name === 'toString') return String(a.length ? asLong(a[0]) : receiver.value);
+    }
+    if (desc === 'Ljava/lang/Boolean;') {
+      if (name === 'valueOf') return { __cls: desc, fields: {}, value: a[0] ? 1 : 0 };
+      if (name === 'booleanValue') return receiver.value;
+    }
+    if (desc === 'Ljava/lang/System;') {
+      if (name === 'currentTimeMillis') return Wide.fromLong(BigInt(Date.now()));
+      if (name === 'nanoTime') return Wide.fromLong(BigInt(Math.round(performance.now() * 1e6)));
+    }
+    if (desc === 'Ljava/util/Objects;' && name === 'equals') {
+      return canonicalKey(a[0]) === canonicalKey(a[1]) ? 1 : 0;
+    }
+    // Calendar (minimal)
+    if (desc === 'Ljava/util/Calendar;') {
+      if (name === 'getInstance') return { __cls: desc, fields: {}, date: new Date() };
+      if (name === 'get') {
+        const dt = receiver.date || new Date();
+        switch (a[0]) {
+          case 1: return dt.getFullYear();
+          case 2: return dt.getMonth();
+          case 5: return dt.getDate();
+          case 7: return dt.getDay() + 1;
+          case 11: return dt.getHours();
+          case 12: return dt.getMinutes();
+          case 13: return dt.getSeconds();
+          default: throw new Error('未対応API: Calendar.get(' + a[0] + ')');
+        }
+      }
+    }
+    // Map / TreeMap / HashMap
+    if (receiver && receiver.map instanceof Map) {
+      if (name === '<init>') return undefined;
+      if (name === 'put') {
+        const k = canonicalKey(a[0]);
+        const prev = receiver.map.get(k);
+        receiver.map.set(k, [a[0], a[1]]);
+        return prev ? prev[1] : null;
+      }
+      if (name === 'get') { const e = receiver.map.get(canonicalKey(a[0])); return e ? e[1] : null; }
+      if (name === 'containsKey') return receiver.map.has(canonicalKey(a[0])) ? 1 : 0;
+      if (name === 'containsValue') {
+        for (const [, v] of receiver.map.values()) if (canonicalKey(v) === canonicalKey(a[0])) return 1;
+        return 0;
+      }
+      if (name === 'remove') {
+        const k = canonicalKey(a[0]); const e = receiver.map.get(k);
+        receiver.map.delete(k); return e ? e[1] : null;
+      }
+      if (name === 'size') return receiver.map.size;
+      if (name === 'isEmpty') return receiver.map.size === 0 ? 1 : 0;
+      if (name === 'clear') { receiver.map.clear(); return undefined; }
+      if (name === 'putAll') {
+        for (const [k, v] of a[0].map.entries()) receiver.map.set(k, v);
+        return undefined;
+      }
+      if (name === 'keySet') {
+        return { __cls: 'Ljava/util/Set;', fields: {}, items: [...receiver.map.values()].map(e => e[0]) };
+      }
+      if (name === 'values') {
+        return { __cls: 'Ljava/util/Collection;', fields: {}, items: [...receiver.map.values()].map(e => e[1]) };
+      }
+      if (name === 'entrySet') {
+        return { __cls: 'Ljava/util/Set;', fields: {}, items: [...receiver.map.values()].map(e => ({ __cls: 'Ljava/util/Map$Entry;', fields: {}, key: e[0], value: e[1] })) };
+      }
+    }
+    if (desc === 'Ljava/util/Map$Entry;') {
+      if (name === 'getKey') return receiver.key;
+      if (name === 'getValue') return receiver.value;
+    }
+    // Collection / List / Set / Iterator
+    if (receiver && Array.isArray(receiver.items)) {
+      if (name === '<init>') { receiver.items = []; return undefined; }
+      if (name === 'add') { receiver.items.push(a[0]); return 1; }
+      if (name === 'get') return receiver.items[a[0]];
+      if (name === 'set') { const p = receiver.items[a[0]]; receiver.items[a[0]] = a[1]; return p; }
+      if (name === 'size') return receiver.items.length;
+      if (name === 'isEmpty') return receiver.items.length === 0 ? 1 : 0;
+      if (name === 'contains') return receiver.items.some(x => canonicalKey(x) === canonicalKey(a[0])) ? 1 : 0;
+      if (name === 'clear') { receiver.items = []; return undefined; }
+      if (name === 'iterator') return { __cls: 'Ljava/util/Iterator;', fields: {}, items: receiver.items.slice(), pos: 0 };
+      if (name === 'toArray') return { __cls: '[Ljava/lang/Object;', __array: true, items: receiver.items.slice(), fields: {} };
+    }
+    if (desc === 'Ljava/util/Iterator;' && receiver) {
+      if (name === 'hasNext') return receiver.pos < receiver.items.length ? 1 : 0;
+      if (name === 'next') {
+        if (receiver.pos >= receiver.items.length) throw new Error('NoSuchElementException');
+        return receiver.items[receiver.pos++];
+      }
+    }
+    if (desc === 'Ljava/util/Arrays;') {
+      if (name === 'asList') return { __cls: 'Ljava/util/ArrayList;', fields: {}, items: a[0].items.slice() };
+      if (name === 'toString') return '[' + a[0].items.map(x => str(x)).join(', ') + ']';
+    }
+    throw new Error('未対応API: ' + key + '（Androidフレームワークや未実装のJava APIは実行できません）');
+  }
+
+  execute(method, receiver, args) {
+    if (!method.codeOff) throw new Error('コードのないメソッドです: ' + method.name);
+    const dv = this.dex.dv;
+    const o = method.codeOff;
+    const registersSize = dv.getUint16(o, true);
+    const insSize = dv.getUint16(o + 2, true);
+    const insnsSize = dv.getUint32(o + 12, true);
+    const insnsOff = o + 16;
+    const regs = new Array(registersSize).fill(0);
+    // place incoming args
+    let regPos = registersSize - insSize;
+    const isStatic = (method.access & 0x0008) !== 0;
+    if (!isStatic) regs[regPos++] = receiver;
+    method.proto.params.forEach((t, i) => {
+      regs[regPos] = args[i] === undefined ? defaultValue(t) : args[i];
+      regPos += isWideType(t) ? 2 : 1;
+    });
+    const unit = (pc) => dv.getUint16(insnsOff + pc * 2, true);
+    let pc = 0;
+    let result = undefined;
+    let hasResult = false;
+    const setResult = (v) => { result = v; hasResult = true; };
+
+    while (pc < insnsSize) {
+      if (++this.steps > this.maxSteps) throw new Error('実行ステップ上限を超えました（無限ループの可能性）');
+      const inst = unit(pc);
+      const op = inst & 0xff;
+      const aa = (inst >> 8) & 0xff;
+      const a4 = (inst >> 8) & 0x0f;
+      const b4 = (inst >> 12) & 0x0f;
+      const s16 = (v) => (v << 16) >> 16;
+      const s8 = (v) => (v << 24) >> 24;
+      let next = pc + 1;
+      const unsupported = () => {
+        throw new Error('未対応opcode 0x' + op.toString(16).padStart(2, '0') +
+          '（' + method.owner + '->' + method.name + method.proto.descriptor + ' pc=' + pc + '）');
+      };
+      switch (op) {
+        case 0x00: break; // nop
+        case 0x01: case 0x04: case 0x07: regs[a4] = regs[b4]; break; // move*
+        case 0x02: case 0x05: case 0x08: regs[aa] = regs[unit(pc + 1)]; next = pc + 2; break;
+        case 0x03: case 0x06: case 0x09: regs[unit(pc + 1)] = regs[unit(pc + 2)]; next = pc + 3; break;
+        case 0x0a: case 0x0b: case 0x0c: // move-result*
+          if (!hasResult) throw new Error('move-result に対応する結果がありません');
+          regs[aa] = result; hasResult = false; break;
+        case 0x0d: unsupported(); break; // move-exception (no try/catch yet)
+        case 0x0e: return undefined;
+        case 0x0f: case 0x10: case 0x11: return regs[aa];
+        case 0x12: { // const/4
+          let v = b4; if (v & 0x8) v -= 16;
+          regs[a4] = v; break;
+        }
+        case 0x13: regs[aa] = s16(unit(pc + 1)); next = pc + 2; break; // const/16
+        case 0x14: regs[aa] = dv.getInt32(insnsOff + (pc + 1) * 2, true); next = pc + 3; break; // const
+        case 0x15: regs[aa] = int32(unit(pc + 1) << 16); next = pc + 2; break; // const/high16
+        case 0x16: regs[aa] = Wide.fromLong(BigInt(s16(unit(pc + 1)))); next = pc + 2; break;
+        case 0x17: regs[aa] = new Wide(BigInt.asUintN(64, BigInt(dv.getInt32(insnsOff + (pc + 1) * 2, true)))); next = pc + 3; break;
+        case 0x18: regs[aa] = new Wide(dv.getBigUint64(insnsOff + (pc + 1) * 2, true)); next = pc + 5; break;
+        case 0x19: regs[aa] = new Wide(BigInt(unit(pc + 1)) << 48n); next = pc + 2; break;
+        case 0x1a: regs[aa] = this.dex.strings[unit(pc + 1)]; next = pc + 2; break;
+        case 0x1b: regs[aa] = this.dex.strings[dv.getUint32(insnsOff + (pc + 1) * 2, true)]; next = pc + 3; break;
+        case 0x1c: regs[aa] = { __cls: 'Ljava/lang/Class;', fields: {}, desc: this.dex.types[unit(pc + 1)] }; next = pc + 2; break;
+        case 0x1d: case 0x1e: break; // monitor-enter/exit: single thread, no-op
+        case 0x1f: next = pc + 2; break; // check-cast (lenient)
+        case 0x20: regs[a4] = this.isInstance(regs[b4], this.dex.types[unit(pc + 1)]); next = pc + 2; break;
+        case 0x21: { // array-length
+          const arr = regs[b4];
+          if (!arr || !arr.__array) throw new Error('NullPointerException: array-length');
+          regs[a4] = arr.items.length; break;
+        }
+        case 0x22: { // new-instance
+          const desc = this.dex.types[unit(pc + 1)];
+          this.ensureClassInit(desc);
+          regs[aa] = this.newObject(desc);
+          next = pc + 2; break;
+        }
+        case 0x23: { // new-array
+          const desc = this.dex.types[unit(pc + 1)];
+          const len = regs[b4];
+          if (len < 0) throw new Error('NegativeArraySizeException: ' + len);
+          const elem = desc.slice(1);
+          regs[a4] = { __cls: desc, __array: true, fields: {},
+            items: Array.from({ length: len }, () => defaultValue(elem)) };
+          next = pc + 2; break;
+        }
+        case 0x24: case 0x25: { // filled-new-array[/range]
+          const desc = this.dex.types[unit(pc + 1)];
+          let argRegs;
+          if (op === 0x24) {
+            const count = (inst >> 12) & 0x0f;
+            const w = unit(pc + 2);
+            argRegs = [w & 0x0f, (w >> 4) & 0x0f, (w >> 8) & 0x0f, (w >> 12) & 0x0f, aa & 0x0f].slice(0, count);
+          } else {
+            const count = aa;
+            const first = unit(pc + 2);
+            argRegs = Array.from({ length: count }, (_, i) => first + i);
+          }
+          setResult({ __cls: desc, __array: true, fields: {}, items: argRegs.map(r => regs[r]) });
+          next = pc + 3; break;
+        }
+        case 0x26: { // fill-array-data
+          const arr = regs[aa];
+          const payloadPc = pc + dv.getInt32(insnsOff + (pc + 1) * 2, true);
+          const pOff = insnsOff + payloadPc * 2;
+          const elemWidth = dv.getUint16(pOff + 2, true);
+          const count = dv.getUint32(pOff + 4, true);
+          for (let i = 0; i < count; i++) {
+            const eo = pOff + 8 + i * elemWidth;
+            if (elemWidth === 1) arr.items[i] = dv.getInt8(eo);
+            else if (elemWidth === 2) arr.items[i] = dv.getInt16(eo, true);
+            else if (elemWidth === 4) arr.items[i] = dv.getInt32(eo, true);
+            else if (elemWidth === 8) arr.items[i] = new Wide(dv.getBigUint64(eo, true));
+          }
+          next = pc + 3; break;
+        }
+        case 0x27: { // throw
+          const ex = regs[aa];
+          throw new Error('例外がthrowされました: ' + displayValue(ex, this));
+        }
+        case 0x28: next = pc + s8(aa); break; // goto
+        case 0x29: next = pc + s16(unit(pc + 1)); break; // goto/16 (offset in next unit; pc advance handled below)
+        case 0x2a: next = pc + dv.getInt32(insnsOff + (pc + 1) * 2, true); break; // goto/32
+        case 0x2b: case 0x2c: { // packed-switch / sparse-switch
+          const payloadPc = pc + dv.getInt32(insnsOff + (pc + 1) * 2, true);
+          const pOff = insnsOff + payloadPc * 2;
+          const size = dv.getUint16(pOff + 2, true);
+          const val = regs[aa] | 0;
+          let target = null;
+          if (op === 0x2b) {
+            const firstKey = dv.getInt32(pOff + 4, true);
+            const idx = val - firstKey;
+            if (idx >= 0 && idx < size) target = dv.getInt32(pOff + 8 + idx * 4, true);
+          } else {
+            for (let i = 0; i < size; i++) {
+              if (dv.getInt32(pOff + 4 + i * 4, true) === val) {
+                target = dv.getInt32(pOff + 4 + size * 4 + i * 4, true);
+                break;
+              }
+            }
+          }
+          next = target === null ? pc + 3 : pc + target;
+          break;
+        }
+        case 0x2d: case 0x2e: { // cmpl/cmpg-float
+          const x = f32FromBits(regs[aa]), y = f32FromBits(regs[unit(pc + 1) & 0xff]);
+          regs[aa] = (Number.isNaN(x) || Number.isNaN(y)) ? (op === 0x2d ? -1 : 1) : (x < y ? -1 : x > y ? 1 : 0);
+          next = pc + 2; break;
+        }
+        case 0x2f: case 0x30: { // cmpl/cmpg-double
+          const w = unit(pc + 1);
+          const x = asDouble(regs[aa]), y = asDouble(regs[w & 0xff]);
+          regs[aa] = (Number.isNaN(x) || Number.isNaN(y)) ? (op === 0x2f ? -1 : 1) : (x < y ? -1 : x > y ? 1 : 0);
+          next = pc + 2; break;
+        }
+        case 0x31: { // cmp-long
+          const w = unit(pc + 1);
+          const x = asLong(regs[w & 0xff]), y = asLong(regs[(w >> 8) & 0xff]);
+          regs[aa] = x < y ? -1 : x > y ? 1 : 0;
+          next = pc + 2; break;
+        }
+        case 0x32: case 0x33: case 0x34: case 0x35: case 0x36: case 0x37: {
+          const x = regs[a4] | 0, y = regs[b4] | 0;
+          const cond = [x === y, x !== y, x < y, x >= y, x > y, x <= y][op - 0x32];
+          next = cond ? pc + s16(unit(pc + 1)) : pc + 2;
+          break;
+        }
+        case 0x38: case 0x39: case 0x3a: case 0x3b: case 0x3c: case 0x3d: {
+          const x = regs[aa] | 0;
+          const cond = [x === 0, x !== 0, x < 0, x >= 0, x > 0, x <= 0][op - 0x38];
+          next = cond ? pc + s16(unit(pc + 1)) : pc + 2;
+          break;
+        }
+        default: {
+          if (op >= 0x44 && op <= 0x51) { // aget/aput
+            const w = unit(pc + 1);
+            const arr = regs[w & 0xff];
+            const idx = regs[(w >> 8) & 0xff] | 0;
+            if (!arr || !arr.__array) throw new Error('NullPointerException: 配列アクセス');
+            if (idx < 0 || idx >= arr.items.length) throw new Error('ArrayIndexOutOfBoundsException: ' + idx);
+            if (op <= 0x4a) regs[aa] = arr.items[idx];
+            else arr.items[idx] = regs[aa];
+            next = pc + 2;
+          } else if (op >= 0x52 && op <= 0x5f) { // iget/iput
+            const f = this.dex.fields[unit(pc + 1)];
+            const obj = regs[b4];
+            if (!obj || typeof obj !== 'object') throw new Error('NullPointerException: フィールドアクセス ' + f.name);
+            if (op <= 0x58) {
+              const v = obj.fields[this.fieldKey(f)];
+              regs[a4] = v === undefined ? defaultValue(f.type) : v;
+            } else {
+              obj.fields[this.fieldKey(f)] = regs[a4];
+            }
+            next = pc + 2;
+          } else if (op >= 0x60 && op <= 0x6d) { // sget/sput
+            const f = this.dex.fields[unit(pc + 1)];
+            this.ensureClassInit(f.classDesc);
+            if (op <= 0x66) {
+              const v = this.staticFields.get(this.fieldKey(f));
+              regs[aa] = v === undefined ? defaultValue(f.type) : v;
+            } else {
+              this.staticFields.set(this.fieldKey(f), regs[aa]);
+            }
+            next = pc + 2;
+          } else if ((op >= 0x6e && op <= 0x72) || (op >= 0x74 && op <= 0x78)) { // invoke-*
+            const mref = this.dex.methods[unit(pc + 1)];
+            let argRegs;
+            if (op <= 0x72) {
+              const count = (inst >> 12) & 0x0f;
+              const w = unit(pc + 2);
+              argRegs = [w & 0x0f, (w >> 4) & 0x0f, (w >> 8) & 0x0f, (w >> 12) & 0x0f, aa & 0x0f].slice(0, count);
+            } else {
+              const count = aa;
+              const first = unit(pc + 2);
+              argRegs = Array.from({ length: count }, (_, i) => first + i);
+            }
+            const kind = op <= 0x72 ? op : op - 6; // normalize range variants
+            const isStaticCall = kind === 0x71;
+            let receiver = null;
+            let paramRegs = argRegs;
+            if (!isStaticCall) {
+              receiver = regs[argRegs[0]];
+              paramRegs = argRegs.slice(1);
+            }
+            const args = [];
+            let ri = 0;
+            for (const t of mref.proto.params) {
+              args.push(regs[paramRegs[ri]]);
+              ri += isWideType(t) ? 2 : 1;
+            }
+            let ret;
+            if (isStaticCall) ret = this.invokeStatic(mref.classDesc, mref.name, mref.proto.descriptor, args);
+            else if (kind === 0x70 || kind === 0x6f) ret = this.invokeDirect(mref.classDesc, mref.name, mref.proto.descriptor, receiver, args);
+            else ret = this.invokeVirtual(receiver, mref.name, mref.proto.descriptor, args);
+            if (mref.proto.returnType !== 'V') setResult(ret);
+            next = pc + 3;
+          } else if (op >= 0x7b && op <= 0x8f) { // unary / conversions (12x)
+            const src = regs[b4];
+            let v;
+            switch (op) {
+              case 0x7b: v = int32(-src); break;
+              case 0x7c: v = int32(~src); break;
+              case 0x7d: v = Wide.fromLong(-asLong(src)); break;
+              case 0x7e: v = Wide.fromLong(~asLong(src)); break;
+              case 0x7f: v = bitsFromF32(-f32FromBits(src)); break;
+              case 0x80: v = Wide.fromDouble(-asDouble(src)); break;
+              case 0x81: v = Wide.fromLong(BigInt(src | 0)); break;
+              case 0x82: v = bitsFromF32(src | 0); break;
+              case 0x83: v = Wide.fromDouble(src | 0); break;
+              case 0x84: v = int32(Number(BigInt.asIntN(32, asLong(src)))); break;
+              case 0x85: v = bitsFromF32(Number(asLong(src))); break;
+              case 0x86: v = Wide.fromDouble(Number(asLong(src))); break;
+              case 0x87: v = int32(f32FromBits(src)); break;
+              case 0x88: v = Wide.fromLong(BigInt(Math.trunc(f32FromBits(src)) || 0)); break;
+              case 0x89: v = Wide.fromDouble(f32FromBits(src)); break;
+              case 0x8a: v = int32(asDouble(src)); break;
+              case 0x8b: v = Wide.fromLong(BigInt(Math.trunc(asDouble(src)) || 0)); break;
+              case 0x8c: v = bitsFromF32(asDouble(src)); break;
+              case 0x8d: v = (src << 24) >> 24; break;
+              case 0x8e: v = src & 0xffff; break;
+              case 0x8f: v = (src << 16) >> 16; break;
+            }
+            regs[a4] = v;
+          } else if (op >= 0x90 && op <= 0xaf) { // binop 23x
+            const w = unit(pc + 1);
+            regs[aa] = this.binop(op, regs[w & 0xff], regs[(w >> 8) & 0xff]);
+            next = pc + 2;
+          } else if (op >= 0xb0 && op <= 0xcf) { // binop/2addr 12x
+            regs[a4] = this.binop(op - 0x20, regs[a4], regs[b4]);
+          } else if (op >= 0xd0 && op <= 0xd7) { // binop/lit16
+            const lit = s16(unit(pc + 1));
+            regs[a4] = this.binopLit(op, regs[b4], lit, true);
+            next = pc + 2;
+          } else if (op >= 0xd8 && op <= 0xe2) { // binop/lit8
+            const w = unit(pc + 1);
+            const lit = s8((w >> 8) & 0xff);
+            regs[aa] = this.binopLit(op, regs[w & 0xff], lit, false);
+            next = pc + 2;
+          } else {
+            unsupported();
+          }
+        }
+      }
+      pc = next;
+    }
+    throw new Error('メソッド終端に達しました（returnなし）: ' + method.name);
+  }
+  binop(op, x, y) {
+    // op normalized to 0x90.. range
+    if (op >= 0x90 && op <= 0x9a) { // int
+      const a = x | 0, b = y | 0;
+      switch (op) {
+        case 0x90: return int32(a + b);
+        case 0x91: return int32(a - b);
+        case 0x92: return int32(Math.imul(a, b));
+        case 0x93: return javaDivInt(a, b);
+        case 0x94: return javaRemInt(a, b);
+        case 0x95: return int32(a & b);
+        case 0x96: return int32(a | b);
+        case 0x97: return int32(a ^ b);
+        case 0x98: return int32(a << (b & 31));
+        case 0x99: return int32(a >> (b & 31));
+        case 0x9a: return int32(a >>> (b & 31));
+      }
+    }
+    if (op >= 0x9b && op <= 0xa5) { // long
+      const a = asLong(x), b = asLong(y);
+      switch (op) {
+        case 0x9b: return Wide.fromLong(a + b);
+        case 0x9c: return Wide.fromLong(a - b);
+        case 0x9d: return Wide.fromLong(a * b);
+        case 0x9e: return Wide.fromLong(javaDivLong(a, b));
+        case 0x9f: return Wide.fromLong(javaRemLong(a, b));
+        case 0xa0: return Wide.fromLong(a & b);
+        case 0xa1: return Wide.fromLong(a | b);
+        case 0xa2: return Wide.fromLong(a ^ b);
+        case 0xa3: return Wide.fromLong(a << (b & 63n));
+        case 0xa4: return Wide.fromLong(a >> (b & 63n));
+        case 0xa5: return Wide.fromLong(BigInt.asUintN(64, a) >> (b & 63n));
+      }
+    }
+    if (op >= 0xa6 && op <= 0xaa) { // float
+      const a = f32FromBits(x), b = f32FromBits(y);
+      const r = [a + b, a - b, a * b, a / b, a % b][op - 0xa6];
+      return bitsFromF32(r);
+    }
+    if (op >= 0xab && op <= 0xaf) { // double
+      const a = asDouble(x), b = asDouble(y);
+      const r = [a + b, a - b, a * b, a / b, a % b][op - 0xab];
+      return Wide.fromDouble(r);
+    }
+    throw new Error('未対応の二項演算 opcode 0x' + op.toString(16));
+  }
+  binopLit(op, x, lit, is16) {
+    const a = x | 0;
+    const base = is16 ? 0xd0 : 0xd8;
+    switch (op - base) {
+      case 0: return int32(a + lit); // add
+      case 1: return int32(lit - a); // rsub
+      case 2: return int32(Math.imul(a, lit));
+      case 3: return javaDivInt(a, lit);
+      case 4: return javaRemInt(a, lit);
+      case 5: return int32(a & lit);
+      case 6: return int32(a | lit);
+      case 7: return int32(a ^ lit);
+      case 8: return int32(a << (lit & 31));
+      case 9: return int32(a >> (lit & 31));
+      case 10: return int32(a >>> (lit & 31));
+    }
+    throw new Error('未対応のリテラル演算 opcode 0x' + op.toString(16));
+  }
+}
+
+async function loadApk(bytes, log) {
+  const entries = parseZipEntries(bytes);
+  log('ZIPエントリ: ' + [...entries.keys()].join(', '));
+  let manifest = null;
+  if (entries.has('AndroidManifest.xml')) {
+    manifest = parseAxml(await extractZipEntry(bytes, entries.get('AndroidManifest.xml')));
+    log('Manifest: package=' + manifest.packageName + ' versionCode=' + manifest.versionCode +
+        ' versionName=' + manifest.versionName + ' minSdk=' + manifest.minSdk + ' targetSdk=' + manifest.targetSdk);
+  }
+  const dexNames = [...entries.keys()].filter(n => /^classes\d*\.dex$/.test(n)).sort();
+  if (dexNames.length === 0) throw new Error('classes.dex が見つかりません。');
+  if (dexNames.length > 1) log('注意: multidex（' + dexNames.join(', ') + '）のうち先頭のみ読み込みます。');
+  const dexBytes = await extractZipEntry(bytes, entries.get(dexNames[0]));
+  const dex = new Dex(dexBytes);
+  log('DEX version=' + dex.version + ' strings=' + dex.strings.length + ' types=' + dex.types.length +
+      ' methods=' + dex.methods.length + ' classes=' + dex.classes.size);
+  return { entries, manifest, dex, interp: new Interpreter(dex, log) };
+}
+
+globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, Interpreter, loadApk, displayValue };
+
+/* ===== UI ===== */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const logEl = $('log');
+  let state = null;
+  function log(msg) {
+    logEl.textContent += msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function prettyDesc(d) {
+    return d.replace(/^L|;$/g, '').replace(/\//g, '.');
+  }
+  async function handleBytes(bytes, label) {
+    logEl.textContent = '';
+    $('result').textContent = '';
+    log('読み込み: ' + label + '（' + bytes.length + ' bytes）※端末内だけで処理し、送信しません');
+    try {
+      state = await ApkEmu.loadApk(bytes, log);
+    } catch (e) {
+      log('エラー: ' + e.message);
+      $('summary').innerHTML = '<p class="err">' + esc(e.message) + '</p>';
+      return;
+    }
+    const m = state.manifest || {};
+    $('summary').innerHTML =
+      '<table>' +
+      '<tr><th>パッケージ</th><td>' + esc(m.packageName || '不明') + '</td></tr>' +
+      '<tr><th>バージョン</th><td>' + esc(m.versionName ?? '?') + '（code ' + esc(m.versionCode ?? '?') + '）</td></tr>' +
+      '<tr><th>SDK</th><td>min ' + esc(m.minSdk ?? '?') + ' / target ' + esc(m.targetSdk ?? '?') + '</td></tr>' +
+      '<tr><th>DEX</th><td>version ' + esc(state.dex.version) + ' / クラス ' + state.dex.classes.size +
+      ' / メソッド参照 ' + state.dex.methods.length + ' / 文字列 ' + state.dex.strings.length + '</td></tr>' +
+      '</table>';
+    renderClasses();
+    renderRunner();
+    runDemo();
+  }
+  function renderClasses() {
+    const html = [];
+    for (const cls of state.dex.classes.values()) {
+      const methods = [...cls.directMethods, ...cls.virtualMethods];
+      html.push('<details><summary>' + esc(prettyDesc(cls.desc)) +
+        ' <small>（メソッド ' + methods.length + '）</small></summary><ul>' +
+        methods.map((mm) => '<li><code>' + esc(mm.name + mm.proto.descriptor) + '</code>' +
+          ((mm.access & 8) ? ' <span class="tag">static</span>' : '') + '</li>').join('') +
+        '</ul></details>');
+    }
+    $('classes').innerHTML = html.join('') || '<p>クラスがありません。</p>';
+  }
+  function runnableMethods() {
+    const okTypes = ['I', 'J', 'Z', 'F', 'D', 'Ljava/lang/String;'];
+    const out = [];
+    for (const cls of state.dex.classes.values()) {
+      for (const mm of cls.directMethods) {
+        if (!(mm.access & 8) || !mm.codeOff) continue;
+        if (mm.proto.params.every((t) => okTypes.includes(t))) out.push(mm);
+      }
+    }
+    return out;
+  }
+  function renderRunner() {
+    const methods = runnableMethods();
+    const sel = $('methodSelect');
+    sel.innerHTML = methods.map((mm, i) =>
+      '<option value="' + i + '">' + esc(prettyDesc(mm.owner) + '.' + mm.name + mm.proto.descriptor) + '</option>').join('');
+    sel._methods = methods;
+    updateArgInputs();
+    $('runner').style.display = methods.length ? 'block' : 'none';
+  }
+  function updateArgInputs() {
+    const sel = $('methodSelect');
+    const mm = sel._methods && sel._methods[Number(sel.value)];
+    const box = $('argInputs');
+    if (!mm) { box.innerHTML = ''; return; }
+    box.innerHTML = mm.proto.params.map((t, i) =>
+      '<label>引数' + (i + 1) + '（' + esc(t) + '）<input data-arg="' + i + '" data-type="' + esc(t) +
+      '" inputmode="numeric" placeholder="' + (t === 'Ljava/lang/String;' ? '文字列' : '数値') + '"></label>').join('')
+      || '<p class="note">引数なし</p>';
+  }
+  function parseArg(raw, type) {
+    if (type === 'Ljava/lang/String;') return raw;
+    if (type === 'J') return ApkEmu.Wide.fromLong(BigInt(raw || '0'));
+    if (type === 'D') return ApkEmu.Wide.fromDouble(parseFloat(raw || '0'));
+    if (type === 'F') {
+      const b = new ArrayBuffer(4); const dv = new DataView(b);
+      dv.setFloat32(0, parseFloat(raw || '0'), true); return dv.getInt32(0, true);
+    }
+    if (type === 'Z') return raw === 'true' || raw === '1' ? 1 : 0;
+    return parseInt(raw || '0', 10) | 0;
+  }
+  function runDemo() {
+    const Y = 'Ljp/kirisame/cal20261/YearLabel;';
+    const H = 'Ljp/kirisame/cal20261/JapaneseHolidays;';
+    if (!state.dex.classes.has(Y)) {
+      $('demo').style.display = 'none';
+      return;
+    }
+    $('demo').style.display = 'block';
+    const lines = [];
+    try {
+      for (const y of [2026, 2027, 2028, 2036]) {
+        lines.push('YearLabel.displayYear(' + y + ') = "' +
+          state.interp.invokeStatic(Y, 'displayYear', '(I)Ljava/lang/String;', [y]) + '"');
+      }
+      if (state.dex.classes.has(H)) {
+        const map = state.interp.invokeStatic(H, 'ofYear', '(I)Ljava/util/Map;', [2027]);
+        lines.push('JapaneseHolidays.ofYear(2027) = ' + map.map.size + '件');
+        for (const [k, v] of map.map.values()) {
+          lines.push('  ' + ApkEmu.displayValue(k, state.interp) + ' = ' + v);
+        }
+      }
+      log('デモ実行成功: APK内のDalvikバイトコードを実際に実行しました。');
+    } catch (e) {
+      lines.push('デモ実行エラー: ' + e.message);
+      log('デモ実行エラー: ' + e.message);
+    }
+    $('result').textContent = lines.join('\n');
+  }
+  $('methodSelect').addEventListener('change', updateArgInputs);
+  $('runBtn').addEventListener('click', () => {
+    const sel = $('methodSelect');
+    const mm = sel._methods[Number(sel.value)];
+    if (!mm) return;
+    const args = [...document.querySelectorAll('#argInputs input')]
+      .map((input) => parseArg(input.value, input.dataset.type));
+    try {
+      const ret = state.interp.invokeStatic(mm.owner, mm.name, mm.proto.descriptor, args);
+      const text = prettyDesc(mm.owner) + '.' + mm.name + '(' +
+        args.map((a) => ApkEmu.displayValue(a, state.interp)).join(', ') + ') = ' +
+        ApkEmu.displayValue(ret, state.interp);
+      $('result').textContent = text;
+      log('実行成功: ' + text.split('\n')[0]);
+    } catch (e) {
+      $('result').textContent = 'エラー: ' + e.message;
+      log('実行エラー: ' + e.message);
+    }
+  });
+  $('fileInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    handleBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+    e.target.value = '';
+  });
+  $('bundledBtn').addEventListener('click', async () => {
+    try {
+      log('同梱カレンダーAPKを取得中…');
+      const res = await fetch('downloads/calendar-2026.1.apk.b64');
+      if (!res.ok) throw new Error('取得失敗 HTTP ' + res.status);
+      const b64 = (await res.text()).replace(/\s/g, '');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      handleBytes(bytes, '2026.1カレンダー APK（同梱）');
+    } catch (e) {
+      log('エラー: ' + e.message);
+    }
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files[0];
+    if (file) handleBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  });
+})();
+
+</script>
+</body>
+</html>
