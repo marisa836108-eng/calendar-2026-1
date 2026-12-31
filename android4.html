@@ -52,7 +52,7 @@
   <p class="note">
     x86 PCエミュレータ <b>v86</b>（WebAssembly）を使って、Android-x86 4.4 のISOをブラウザの中で起動する実験です。
     v86公式では Android-x86 4.4-r2 までの動作が確認されています。
-    ISOファイルは<b>この端末の中だけで</b>読み込み、どこにも送信されません。「ReleaseのISOで起動」はGitHub Releaseに置いたISOをダウンロードして起動します。
+    ISOファイルは<b>この端末の中だけで</b>読み込み、どこにも送信されません。「組み込みISOで起動（自動）」はGitHub ReleaseのISOをダウンロードして、そのまま自動で起動します（別の起動ボタンは不要）。「選んだISOで起動」は端末からISOを選んだ時だけ使えます。
     起動ボタンを押した時だけ、エミュレータ本体（libv86.js / v86.wasm / BIOS）をCDN（jsDelivr）から読み込みます。
   </p>
   <p class="note">
@@ -68,7 +68,7 @@
     <input type="file" id="isoInput" accept=".iso,application/octet-stream">
     <div id="fileInfo">ISO未選択</div>
     <div class="row">
-      <button class="btn" id="releaseBtn">ReleaseのISOで起動（組み込み）</button>
+      <button class="btn primary" id="releaseBtn">組み込みISOで起動（自動）</button>
       <span id="releaseInfo" style="font-size:13px;color:#8a8f98"></span>
     </div>
     <div class="row">
@@ -79,7 +79,7 @@
         <option value="768">768MB</option>
         <option value="1024">1024MB</option>
       </select>
-      <button class="btn primary" id="bootBtn" disabled>起動する</button>
+      <button class="btn" id="bootBtn" disabled>選んだISOで起動</button>
       <button class="btn" id="stopBtn" disabled>停止</button>
       <button class="btn" id="fullBtn" disabled>全画面</button>
     </div>
