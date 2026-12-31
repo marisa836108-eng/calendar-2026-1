@@ -3,350 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>2026.1カレンダー</title>
-<meta name="description" content="2027年を2026.1年として表示するカレンダー">
+<title>霧雨のアプリ一覧</title>
+<meta name="description" content="自作アプリの選択メニュー">
 <meta name="theme-color" content="#faf7f2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="2026.1">
+<meta name="apple-mobile-web-app-title" content="アプリ一覧">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
-  :root {
-    --bg: #faf7f2;
-    --ink: #22252a;
-    --muted: #8a8f98;
-    --faint: #c9ccd1;
-    --accent: #d64541;
-    --blue: #2f6fed;
-    --card: #ffffff;
-  }
+  :root { --bg:#faf7f2; --ink:#22252a; --muted:#8a8f98; --faint:#c9ccd1; --accent:#d64541; --card:#ffffff; }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17181c;
-      --ink: #f2f0eb;
-      --muted: #9aa0aa;
-      --faint: #4a4e57;
-      --card: #23252b;
-    }
+    :root { --bg:#17181c; --ink:#f2f0eb; --muted:#9aa0aa; --faint:#4a4e57; --card:#23252b; }
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans",
-                 "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
-  }
-  main {
-    max-width: 560px;
-    margin: 0 auto;
-    padding: 16px 20px calc(24px + env(safe-area-inset-bottom));
-  }
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .app-name { font-size: 16px; font-weight: 700; }
-  button {
-    font: inherit;
-    font-size: 14px;
-    color: var(--ink);
-    background: var(--card);
-    border: 1px solid var(--faint);
-    border-radius: 999px;
-    padding: 9px 18px;
-    cursor: pointer;
-  }
-  button:active { opacity: .65; }
-  h1 {
-    font-size: 42px;
-    line-height: 1.15;
-    margin: 14px 0 2px;
-    letter-spacing: .01em;
-  }
-  .subtitle { color: var(--muted); font-size: 13px; min-height: 1.2em; }
-  .nav { display: flex; gap: 12px; margin-top: 16px; }
-  .nav button { flex: 1; }
-  .weekdays, .grid {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-  }
-  .weekdays { margin-top: 18px; }
-  .weekdays div {
-    text-align: center;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--muted);
-    padding: 4px 0;
-  }
-  .weekdays .sun { color: var(--accent); }
-  .weekdays .sat { color: var(--blue); }
-  .cell {
-    border: none;
-    background: transparent;
-    border-radius: 14px;
-    margin: 2px;
-    padding: 6px 1px;
-    min-height: 58px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-  }
-  .cell .day { font-size: 17px; line-height: 1.1; }
-  .cell .holiday-name {
-    font-size: 8px;
-    line-height: 1.1;
-    color: var(--accent);
-    max-width: 100%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .cell.sun .day, .cell.holiday .day { color: var(--accent); }
-  .cell.sat .day { color: var(--blue); }
-  .cell.other .day, .cell.other .holiday-name { color: var(--faint); }
-  .cell.selected { background: var(--card); box-shadow: inset 0 0 0 2px var(--accent); }
-  .cell.today { background: var(--accent); }
-  .cell.today .day { color: #fff; font-weight: 700; }
-  .cell.today .holiday-name { color: #fff; }
-  .detail {
-    background: var(--card);
-    border-radius: 16px;
-    padding: 16px 18px;
-    margin-top: 18px;
-  }
-  .detail-title { font-size: 21px; font-weight: 700; }
-  .detail-sub { color: var(--muted); font-size: 14px; margin-top: 6px; white-space: pre-line; }
-  .hint {
-    color: var(--faint);
-    font-size: 12px;
-    text-align: center;
-    margin-top: 14px;
-  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:28px 20px 40px; }
+  .app-name { font-size:16px; font-weight:700; }
+  h1 { font-size:40px; margin:14px 0 4px; }
+  .subtitle { color:var(--muted); font-size:13px; margin-bottom:22px; }
+  .card { display:block; background:var(--card); border:1px solid var(--faint);
+    border-radius:18px; padding:20px; margin-bottom:14px; color:inherit; text-decoration:none; }
+  .card:active { opacity:.75; }
+  .card .title { font-size:22px; font-weight:700; }
+  .card .desc { color:var(--muted); font-size:14px; margin-top:6px; line-height:1.6; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:var(--accent);
+    border-radius:999px; padding:2px 9px; vertical-align:3px; margin-left:8px; }
+  .downloads { margin-top:26px; }
+  .downloads h2 { font-size:15px; color:var(--accent); margin:0 0 10px; }
+  .dl { display:flex; justify-content:space-between; align-items:center; background:var(--card);
+    border:1px solid var(--faint); border-radius:14px; padding:14px 16px; margin-bottom:10px;
+    color:inherit; text-decoration:none; font-size:15px; }
+  .dl small { color:var(--muted); }
+  footer { color:var(--faint); font-size:12px; text-align:center; margin-top:28px; }
 </style>
 </head>
 <body>
 <main>
-  <div class="top">
-    <div class="app-name">2026.1カレンダー</div>
-    <button id="todayBtn" type="button">今日</button>
-  </div>
-  <h1 id="header"></h1>
-  <div class="subtitle" id="subtitle"></div>
-  <div class="nav">
-    <button id="prevBtn" type="button">◀ 前の月</button>
-    <button id="nextBtn" type="button">次の月 ▶</button>
-  </div>
-  <div class="weekdays" id="weekdays"></div>
-  <div class="grid" id="grid"></div>
-  <div class="detail">
-    <div class="detail-title" id="detailTitle"></div>
-    <div class="detail-sub" id="detailSub"></div>
-  </div>
-  <div class="hint">左右スワイプでも月を移動できます</div>
+  <div class="app-name">霧雨のアプリ</div>
+  <h1>アプリ選択</h1>
+  <div class="subtitle">使いたいアプリを選んでください</div>
+
+  <a class="card" href="calendar.html">
+    <div class="title">2026.1カレンダー</div>
+    <div class="desc">2027年を「2026.1年」と表示するカレンダー。日本の祝日・振替休日・国民の休日つき。iPhoneはホーム画面に追加がおすすめ。</div>
+  </a>
+
+  <a class="card" href="kiosk.html">
+    <div class="title">kiosk Movie<span class="badge">試験的</span></div>
+    <div class="desc">写真・動画を選んで永遠にループ再生するキオスク表示。ファイルは端末内だけで一時的に読み込み、どこにも送信されません。ページを閉じると消えます。</div>
+  </a>
+
+  <section class="downloads">
+    <h2>Android版 APK ダウンロード</h2>
+    <a class="dl" href="downloads/calendar-2026.1.apk" download>
+      <span>2026.1カレンダー APK</span><small>Android 4.1以上・53KB</small>
+    </a>
+    <a class="dl" href="downloads/kiosk-movie.apk" download>
+      <span>kiosk Movie APK</span><small>Android 2.0以上・29KB</small>
+    </a>
+  </section>
+
+  <footer>広告なし・外部通信なし</footer>
 </main>
-<script>
-"use strict";
-
-// 2027年を「2026.1年」と表示する。2028年は2026.2年……と続く。
-function displayYear(realYear) {
-  return realYear >= 2027 ? "2026." + (realYear - 2026) : String(realYear);
-}
-
-const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
-const holidayCache = {};
-
-function keyOf(y, m, d) { return y + "-" + m + "-" + d; }
-
-function nthWeekday(year, month, dow, n) {
-  const first = new Date(year, month - 1, 1);
-  const offset = (dow - first.getDay() + 7) % 7;
-  return new Date(year, month - 1, 1 + offset + (n - 1) * 7);
-}
-
-function holidaysOfYear(year) {
-  if (holidayCache[year]) return holidayCache[year];
-  const map = {};
-  const put = (date, name) =>
-    map[keyOf(date.getFullYear(), date.getMonth() + 1, date.getDate())] = name;
-  const fixed = (m, d, name) => put(new Date(year, m - 1, d), name);
-
-  fixed(1, 1, "元日");
-  put(nthWeekday(year, 1, 1, 2), "成人の日");
-  fixed(2, 11, "建国記念の日");
-  if (year >= 2020) fixed(2, 23, "天皇誕生日");
-  else if (year <= 2018) fixed(12, 23, "天皇誕生日");
-  fixed(3, Math.floor(20.8431 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4)), "春分の日");
-  fixed(4, 29, "昭和の日");
-  fixed(5, 3, "憲法記念日");
-  fixed(5, 4, "みどりの日");
-  fixed(5, 5, "こどもの日");
-  put(nthWeekday(year, 7, 1, 3), "海の日");
-  fixed(8, 11, "山の日");
-  put(nthWeekday(year, 9, 1, 3), "敬老の日");
-  fixed(9, Math.floor(23.2488 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4)), "秋分の日");
-  put(nthWeekday(year, 10, 1, 2), "スポーツの日");
-  fixed(11, 3, "文化の日");
-  fixed(11, 23, "勤労感謝の日");
-
-  const has = date => keyOf(date.getFullYear(), date.getMonth() + 1, date.getDate()) in map;
-  const shift = (date, days) =>
-    new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-
-  // 国民の休日
-  for (let d = new Date(year, 0, 1); d.getFullYear() === year; d = shift(d, 1)) {
-    if (!has(d) && d.getDay() !== 0 && has(shift(d, -1)) && has(shift(d, 1))) {
-      put(d, "国民の休日");
-    }
-  }
-  // 振替休日
-  Object.keys(map).forEach(k => {
-    const [y, m, d] = k.split("-").map(Number);
-    const date = new Date(y, m - 1, d);
-    if (date.getDay() === 0 && map[k] !== "国民の休日") {
-      let sub = shift(date, 1);
-      while (has(sub)) sub = shift(sub, 1);
-      put(sub, "振替休日");
-    }
-  });
-
-  holidayCache[year] = map;
-  return map;
-}
-
-function holidayName(date) {
-  const map = holidaysOfYear(date.getFullYear());
-  return map[keyOf(date.getFullYear(), date.getMonth() + 1, date.getDate())] || null;
-}
-
-const now = new Date();
-let displayed = { year: now.getFullYear(), month: now.getMonth() + 1 };
-let selected = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-const headerEl = document.getElementById("header");
-const subtitleEl = document.getElementById("subtitle");
-const gridEl = document.getElementById("grid");
-const detailTitleEl = document.getElementById("detailTitle");
-const detailSubEl = document.getElementById("detailSub");
-
-const weekdaysEl = document.getElementById("weekdays");
-WEEKDAYS.forEach((w, i) => {
-  const div = document.createElement("div");
-  div.textContent = w;
-  if (i === 0) div.className = "sun";
-  if (i === 6) div.className = "sat";
-  weekdaysEl.appendChild(div);
-});
-
-function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear()
-    && a.getMonth() === b.getMonth()
-    && a.getDate() === b.getDate();
-}
-
-function render() {
-  const { year, month } = displayed;
-  const today = new Date();
-  headerEl.textContent = displayYear(year) + "年" + month + "月";
-  if (year >= 2027) {
-    subtitleEl.textContent = "実年 " + year + "年 を " + displayYear(year) + "年 と表示しています";
-  } else if (year === 2026) {
-    subtitleEl.textContent = "来年から 2026.1年 表示になります";
-  } else {
-    subtitleEl.textContent = "";
-  }
-
-  gridEl.innerHTML = "";
-  const first = new Date(year, month - 1, 1);
-  const start = new Date(year, month - 1, 1 - first.getDay());
-  for (let i = 0; i < 42; i++) {
-    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-    const holiday = holidayName(date);
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "cell";
-    if (date.getDay() === 0) cell.classList.add("sun");
-    if (date.getDay() === 6) cell.classList.add("sat");
-    if (holiday) cell.classList.add("holiday");
-    if (date.getMonth() !== month - 1) cell.classList.add("other");
-    if (sameDay(date, selected)) cell.classList.add("selected");
-    if (sameDay(date, today)) cell.classList.add("today");
-
-    const day = document.createElement("span");
-    day.className = "day";
-    day.textContent = date.getDate();
-    cell.appendChild(day);
-
-    const name = document.createElement("span");
-    name.className = "holiday-name";
-    name.textContent = holiday || " ";
-    cell.appendChild(name);
-
-    cell.addEventListener("click", () => {
-      selected = date;
-      displayed = { year: date.getFullYear(), month: date.getMonth() + 1 };
-      render();
-    });
-    gridEl.appendChild(cell);
-  }
-  renderDetail(today);
-}
-
-function renderDetail(today) {
-  const y = selected.getFullYear();
-  detailTitleEl.textContent =
-    displayYear(y) + "年" + (selected.getMonth() + 1) + "月" + selected.getDate()
-    + "日（" + WEEKDAYS[selected.getDay()] + "）";
-
-  const holiday = holidayName(selected);
-  let sub = holiday || (selected.getDay() === 0 || selected.getDay() === 6 ? "週末" : "平日");
-  const diff = Math.round(
-    (Date.UTC(y, selected.getMonth(), selected.getDate())
-     - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
-  sub += " ・ " + (diff === 0 ? "今日" : diff > 0 ? "あと" + diff + "日" : (-diff) + "日前");
-  if (y >= 2027) {
-    sub += "\n実年は " + y + "年（" + displayYear(y) + "年として表示中）";
-  }
-  detailSubEl.textContent = sub;
-}
-
-function moveMonth(delta) {
-  const d = new Date(displayed.year, displayed.month - 1 + delta, 1);
-  displayed = { year: d.getFullYear(), month: d.getMonth() + 1 };
-  const lastDay = new Date(displayed.year, displayed.month, 0).getDate();
-  selected = new Date(displayed.year, displayed.month - 1,
-                      Math.min(selected.getDate(), lastDay));
-  render();
-}
-
-document.getElementById("prevBtn").addEventListener("click", () => moveMonth(-1));
-document.getElementById("nextBtn").addEventListener("click", () => moveMonth(1));
-document.getElementById("todayBtn").addEventListener("click", () => {
-  const t = new Date();
-  displayed = { year: t.getFullYear(), month: t.getMonth() + 1 };
-  selected = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-  render();
-});
-
-let touchX = null, touchY = null;
-document.addEventListener("touchstart", e => {
-  touchX = e.changedTouches[0].clientX;
-  touchY = e.changedTouches[0].clientY;
-}, { passive: true });
-document.addEventListener("touchend", e => {
-  if (touchX === null) return;
-  const dx = e.changedTouches[0].clientX - touchX;
-  const dy = e.changedTouches[0].clientY - touchY;
-  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-    moveMonth(dx < 0 ? 1 : -1);
-  }
-  touchX = touchY = null;
-}, { passive: true });
-
-render();
-</script>
 </body>
 </html>
