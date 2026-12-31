@@ -291,17 +291,21 @@
       var total = Number(res.headers.get('Content-Length')) || 0;
       if (!res.body || !res.body.getReader) return res.arrayBuffer();
       var reader = res.body.getReader();
-      var chunks = [];
+      var capacity = total || 450887680;
+      var out = new Uint8Array(capacity);
       var received = 0;
       function pump() {
         return reader.read().then(function (result) {
           if (result.done) {
-            var out = new Uint8Array(received);
-            var offset = 0;
-            chunks.forEach(function (c) { out.set(c, offset); offset += c.byteLength; });
-            return out.buffer;
+            return received === capacity ? out.buffer : out.slice(0, received).buffer;
           }
-          chunks.push(result.value);
+          if (received + result.value.byteLength > capacity) {
+            var bigger = new Uint8Array(Math.max(capacity * 2, received + result.value.byteLength));
+            bigger.set(out.subarray(0, received));
+            out = bigger;
+            capacity = bigger.byteLength;
+          }
+          out.set(result.value, received);
           received += result.value.byteLength;
           var msg = 'ISOダウンロード中: ' + fmtSize(received) + (total ? ' / ' + fmtSize(total) + '（' + Math.round(received / total * 100) + '%）' : '');
           releaseInfo.textContent = msg;
@@ -350,7 +354,10 @@
       return;
     }
     log('ReleaseからISOをダウンロードします: ' + EMBEDDED_ISO_URL);
-    bootWithBuffer(fetchIsoWithProgress(EMBEDDED_ISO_URL).catch(function (err) {
+    bootWithBuffer(fetchIsoWithProgress(EMBEDDED_ISO_URL).catch(function (firstErr) {
+      log('ダウンロード失敗（' + firstErr.message + '）。1回だけ自動リトライします。');
+      return fetchIsoWithProgress(EMBEDDED_ISO_URL);
+    }).catch(function (err) {
       throw new Error(err.message + '（GitHub Releaseの添付ファイルはCORS許可が無いため、ブラウザから直接読めない可能性があります。その場合はISOを分割してリポジトリ内に置く方式に切り替えます）');
     }), EMBEDDED_ISO_NAME);
   });
@@ -429,7 +436,7 @@
     else if (wrap.requestFullscreen) wrap.requestFullscreen();
   });
 })();
-  log('ページ準備OK（v3）。組み込みISOで起動を押してください。');
+  log('ページ準備OK（v4・省メモリ読み込み）。組み込みISOで起動を押してください。');
 </script>
 </body>
 </html>
