@@ -526,6 +526,7 @@ function canonicalKey(v) {
   if (v instanceof Wide) return 'wide:' + v.bits;
   if (v && v.__cls) {
     if (v.__cls === 'Ljava/lang/StringBuilder;') return 'sb:' + v.buf;
+    if ('value' in v) return v.__cls + ':' + String(v.value); // boxed primitives
     const parts = Object.keys(v.fields || {}).sort().map(k => {
       const fv = v.fields[k];
       return k + '=' + (fv instanceof Wide ? fv.bits : String(fv));
@@ -1034,14 +1035,21 @@ class Interpreter {
           next = pc + 2; break;
         }
         case 0x32: case 0x33: case 0x34: case 0x35: case 0x36: case 0x37: {
-          const x = regs[a4] | 0, y = regs[b4] | 0;
-          const cond = [x === y, x !== y, x < y, x >= y, x > y, x <= y][op - 0x32];
+          // if-eq/if-ne are also used for reference identity (this == o):
+          // compare raw values, never |0 (objects would both become 0).
+          const x = regs[a4], y = regs[b4];
+          const xn = x === undefined ? null : x, yn = y === undefined ? null : y;
+          const xi = x | 0, yi = y | 0;
+          const cond = [xn === yn, xn !== yn, xi < yi, xi >= yi, xi > yi, xi <= yi][op - 0x32];
           next = cond ? pc + s16(unit(pc + 1)) : pc + 2;
           break;
         }
         case 0x38: case 0x39: case 0x3a: case 0x3b: case 0x3c: case 0x3d: {
-          const x = regs[aa] | 0;
-          const cond = [x === 0, x !== 0, x < 0, x >= 0, x > 0, x <= 0][op - 0x38];
+          // if-eqz/if-nez double as null checks: raw value, not |0.
+          const x = regs[aa];
+          const isZero = x === 0 || x === null || x === undefined;
+          const xi = x | 0;
+          const cond = [isZero, !isZero, xi < 0, xi >= 0, xi > 0, xi <= 0][op - 0x38];
           next = cond ? pc + s16(unit(pc + 1)) : pc + 2;
           break;
         }
