@@ -91,8 +91,8 @@
     <div class="desc">スマホ／タブレットのカメラをドライブレコーダー風画面で表示・録画。REC点滅、日時・GPS速度・方位・Gセンサーのオーバーレイ焼き込み、ループ録画風セグメント分割、衝撃検知イベントマークつき。映像は端末内のみで送信されません。</div>
   </a>
 
-  <a class="card dl" href="downloads/navi-modoki.apk.b64" data-apk="navi-modoki.apk">
-    <div class="title">2DINナビもどき（APK専用）</div>
+  <a class="card dl" href="downloads/navi-modoki.apk.b64.part00" data-apk="navi-modoki.apk" data-parts="11">
+    <div class="title">MARISA NAVI MRZN-W60（APK専用）</div>
     <div class="desc">タブレット横画面フルサイズ前提のAndroid専用アプリ。トヨタ純正NHZN-W60風UI、関東の主要道路・鉄道・地名をOpenStreetMapデータから内蔵しオフラインで使える実地図、3Dビュー、住所段階検索・ジャンル/名称検索、経由地・探索条件・回避道路、ルート/操作の音声案内、昼夜自動切替、800×480リアル解像度、約12fpsリアル描画、TV/VTR/HDDファイル再生、ネットラジオ一部対応。タップでAPKをダウンロード。</div>
   </a>
 
@@ -119,8 +119,8 @@
       <a class="dl" href="downloads/dashcam-modoki.apk.b64" data-apk="dashcam-modoki.apk">
       <span>ドラレコもどき APK</span><small>Android 5.0以上・25KB</small>
     </a>
-      <a class="dl" href="downloads/navi-modoki.apk.b64" data-apk="navi-modoki.apk">
-      <span>2DINナビもどき APK</span><small>Android 5.0以上・約918KB・関東地図内蔵</small>
+      <a class="dl" href="downloads/navi-modoki.apk.b64.part00" data-apk="navi-modoki.apk" data-parts="11">
+      <span>MARISA NAVI MRZN-W60 APK</span><small>Android 5.0以上・約11.4MB・関東地図＋細街路内蔵</small>
     </a>
   </section>
 
@@ -128,12 +128,45 @@
 </main>
 
 <script>
+/* Large APKs are split for hosting limits. MARISA NAVI MRZN-W60:
+   downloads/navi-modoki.apk.b64.part00 ... part10 (11 chunks,
+   each <=1,400,000 bytes, data-parts="11"). Chunks are fetched
+   sequentially, concatenated, then decoded with atob. */
+function fetchApkB64(link, onProgress) {
+  var parts = parseInt(link.getAttribute('data-parts') || '1', 10);
+  if (parts <= 1) {
+    return fetch(link.href).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    });
+  }
+  var base = link.href.replace(/\.part\d+$/, '');
+  var texts = [], i = 0;
+  function next() {
+    if (i >= parts) return Promise.resolve(texts.join(''));
+    var suffix = '.part' + (i < 10 ? '0' : '') + i;
+    return fetch(base + suffix).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (text) {
+      texts.push(text);
+      i++;
+      if (onProgress) onProgress(i, parts);
+      return next();
+    });
+  }
+  return next();
+}
 document.querySelectorAll('[data-apk]').forEach(function (link) {
   link.addEventListener('click', function (event) {
     event.preventDefault();
     var name = link.getAttribute('data-apk');
-    link.querySelector('small').textContent = '準備中…';
-    fetch(link.href).then(function (res) { return res.text(); }).then(function (b64) {
+    var small = link.querySelector('small');
+    function setStatus(text) { if (small) small.textContent = text; }
+    setStatus('準備中…');
+    fetchApkB64(link, function (done, parts) {
+      setStatus('ダウンロード中… ' + done + '/' + parts);
+    }).then(function (b64) {
       var bin = atob(b64.replace(/\s/g, ''));
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -145,9 +178,9 @@ document.querySelectorAll('[data-apk]').forEach(function (link) {
       a.click();
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-      link.querySelector('small').textContent = 'ダウンロード開始';
+      setStatus('ダウンロード開始');
     }).catch(function () {
-      link.querySelector('small').textContent = '失敗しました';
+      setStatus('失敗しました');
     });
   });
 });
