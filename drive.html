@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>教習ドライブシミュレーター</title>
+<meta name="description" content="タブレットでも軽く動く3D自動車教習シミュレーター。信号・一時停止・ウィンカー・制限速度を採点します。">
+<meta name="theme-color" content="#101820">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#101820; color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    touch-action:none; user-select:none; -webkit-user-select:none; }
+  #wrap { position:fixed; inset:0; }
+  #game { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(10,16,24,.72); z-index:30; padding:16px; overflow:auto; }
+  .card { background:#fff; color:#22252a; border-radius:20px; padding:22px; width:100%; max-width:560px;
+    box-shadow:0 18px 50px rgba(0,0,0,.45); max-height:96vh; overflow:auto; }
+  .card h1 { margin:0 0 4px; font-size:26px; }
+  .card h2 { margin:0 0 10px; font-size:24px; }
+  .card p { color:#5b6068; line-height:1.65; margin:8px 0; font-size:14px; }
+  .back { color:#d64541; text-decoration:none; font-size:14px; font-weight:700; }
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+  .mode { border:2px solid #ddd6c9; background:#fffaf0; border-radius:14px; padding:14px; cursor:pointer; text-align:left; font:inherit; }
+  .mode b { font-size:17px; display:block; margin-bottom:4px; }
+  .mode span { font-size:12px; color:#6b7078; line-height:1.5; display:block; }
+  .mode.sel { border-color:#d64541; background:#fff0ef; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  .row label { font-size:13px; font-weight:700; color:#5b6068; }
+  .chip { border:1px solid #cfc9ba; background:#fff; border-radius:999px; padding:8px 16px; font:inherit; font-size:14px; cursor:pointer; }
+  .chip.sel { background:#d64541; border-color:#d64541; color:#fff; font-weight:700; }
+  .btn { appearance:none; border:1px solid #cfc9ba; background:#fff; color:#22252a; border-radius:999px;
+    padding:12px 22px; font:inherit; font-size:16px; cursor:pointer; }
+  .btn.primary { background:#d64541; border-color:#d64541; color:#fff; font-weight:700; width:100%; font-size:18px; padding:15px; }
+  .btn:active,.chip:active,.mode:active { opacity:.75; }
+  .keys { font-size:12.5px; color:#5b6068; line-height:1.9; background:#f7f2e7; border-radius:12px; padding:10px 14px; }
+  .keys b { color:#22252a; background:#fff; border:1px solid #ddd6c9; border-radius:5px; padding:0 6px; font-size:11.5px; }
+  #resultList { margin:10px 0; padding:0; list-style:none; font-size:14px; }
+  #resultList li { display:flex; justify-content:space-between; padding:7px 2px; border-bottom:1px solid #eee5d5; }
+  .bigscore { font-size:52px; font-weight:800; text-align:center; margin:6px 0; }
+  .pass { color:#1e9e5a; } .fail { color:#d64541; }
+  /* HUD */
+  #hud { position:absolute; inset:0; pointer-events:none; z-index:10; display:none; }
+  #navi { position:absolute; top:calc(10px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+    background:rgba(12,20,30,.82); border-radius:14px; padding:9px 18px; font-size:17px; font-weight:700;
+    display:flex; gap:10px; align-items:center; white-space:nowrap; max-width:94vw; }
+  #naviArrow { font-size:22px; color:#ffd34d; }
+  #scoreBox { position:absolute; top:calc(10px + env(safe-area-inset-top)); left:12px;
+    background:rgba(12,20,30,.75); border-radius:12px; padding:8px 14px; font-size:14px; line-height:1.5; }
+  #scoreBox b { font-size:20px; }
+  #limitSign { position:absolute; top:calc(64px + env(safe-area-inset-top)); left:14px; width:54px; height:54px;
+    border-radius:50%; background:#fff; border:7px solid #d64541; color:#222; font-weight:800; font-size:20px;
+    display:flex; align-items:center; justify-content:center; }
+  #popups { position:absolute; top:22%; left:50%; transform:translateX(-50%); text-align:center; width:94vw; }
+  .popup { display:inline-block; background:rgba(180,30,30,.92); border-radius:12px; padding:9px 20px;
+    font-size:18px; font-weight:700; margin:4px; animation:pop 2.6s forwards; }
+  .popup.good { background:rgba(24,140,80,.92); }
+  @keyframes pop { 0%{opacity:0; transform:translateY(12px) scale(.92);} 12%{opacity:1; transform:none;}
+    80%{opacity:1;} 100%{opacity:0;} }
+  #minimap { position:absolute; right:12px; top:calc(10px + env(safe-area-inset-top));
+    width:118px; height:118px; background:rgba(12,20,30,.68); border-radius:14px; }
+  #topBtns { position:absolute; right:12px; top:calc(136px + env(safe-area-inset-top)); display:flex; gap:8px; pointer-events:auto; }
+  .round { width:46px; height:46px; border-radius:50%; border:1px solid rgba(255,255,255,.4);
+    background:rgba(12,20,30,.75); color:#fff; font-size:19px; cursor:pointer; }
+  /* touch controls */
+  #touch { position:absolute; inset:auto 0 0 0; z-index:12; display:none; pointer-events:none;
+    padding:0 12px calc(12px + env(safe-area-inset-bottom)); }
+  .trow { display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
+  .tgroup { display:flex; gap:10px; align-items:flex-end; pointer-events:auto; }
+  .tbtn { border:1px solid rgba(255,255,255,.45); background:rgba(12,20,30,.62); color:#fff;
+    border-radius:16px; font:inherit; font-weight:700; cursor:pointer; touch-action:none; }
+  .tbtn.on { background:rgba(214,69,65,.85); }
+  .steer { width:74px; height:74px; font-size:30px; border-radius:50%; }
+  .pedal { width:72px; font-size:15px; }
+  #btnAccel { height:118px; background:rgba(24,140,80,.55); }
+  #btnBrake { height:92px; background:rgba(200,40,40,.55); }
+  .small { width:56px; height:52px; font-size:13px; }
+  .blink.on { background:rgba(255,170,0,.9); color:#222; }
+  @media (max-width:640px) {
+    #minimap { width:88px; height:88px; }
+    #topBtns { top:calc(106px + env(safe-area-inset-top)); }
+    #navi { font-size:14px; padding:7px 12px; top:calc(104px + env(safe-area-inset-top)); }
+    .steer { width:64px; height:64px; } .pedal { width:62px; }
+    #btnAccel { height:104px; } #btnBrake { height:84px; }
+    .small { width:48px; height:46px; font-size:12px; }
+    .card h1 { font-size:22px; } .modes { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div id="scoreBox">得点 <b id="scoreVal">100</b><br><span id="timeVal">0:00</span></div>
+    <div id="limitSign">40</div>
+    <div id="navi"><span id="naviArrow">⬆</span><span id="naviText">まっすぐ進んでください</span></div>
+    <canvas id="minimap" width="236" height="236"></canvas>
+    <div id="topBtns">
+      <button class="round" id="btnCamera" title="カメラ切替">📷</button>
+      <button class="round" id="btnLight" title="ライト／昼夜切替">💡</button>
+      <button class="round" id="btnPause" title="ポーズ">⏸</button>
+    </div>
+    <div id="popups"></div>
+  </div>
+
+  <div id="touch">
+    <div class="trow">
+      <div class="tgroup">
+        <button class="tbtn steer" id="btnLeft">◀</button>
+        <button class="tbtn steer" id="btnRight">▶</button>
+      </div>
+      <div class="tgroup">
+        <button class="tbtn small blink" id="btnBlinkL">◀<br>指示</button>
+        <button class="tbtn small" id="btnGear">ギア<br>D</button>
+        <button class="tbtn small" id="btnHorn">📣</button>
+        <button class="tbtn small blink" id="btnBlinkR">指示<br>▶</button>
+      </div>
+      <div class="tgroup">
+        <button class="tbtn pedal" id="btnBrake">ブレーキ</button>
+        <button class="tbtn pedal" id="btnAccel">アクセル</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="menu">
+    <div class="card">
+      <a class="back" href="./">← アプリ一覧</a>
+      <h1>🚗 教習ドライブシミュレーター</h1>
+      <p>信号・一時停止・ウィンカー・制限速度を守って一周する教習コース。70点以上で合格です。横画面推奨。</p>
+      <div class="modes">
+        <button class="mode sel" id="modeCourse"><b>🎓 教習コース</b><span>採点あり。指示に従ってゴールまで。赤信号・一時停止無視は大きな減点。</span></button>
+        <button class="mode" id="modeFree"><b>🛣 フリードライブ</b><span>採点なし。信号と他車はあるので自由に練習できます。</span></button>
+      </div>
+      <div class="row"><label>画質</label>
+        <button class="chip" id="qLow">軽量</button>
+        <button class="chip sel" id="qStd">標準</button>
+        <label style="margin-left:8px">音</label>
+        <button class="chip sel" id="soundOn">ON</button>
+        <button class="chip" id="soundOff">OFF</button>
+      </div>
+      <div class="row"><label>自車 CT200h カラー</label>
+        <button class="chip sel" data-color="#f2f3f5" data-name="ホワイトノーヴァ">白</button>
+        <button class="chip" data-color="#15181c" data-name="ブラック">黒</button>
+        <button class="chip" data-color="#b9bec6" data-name="シルバー">銀</button>
+        <button class="chip" data-color="#a31621" data-name="レッド">赤</button>
+        <button class="chip" data-color="#1d4e9e" data-name="ブルー">青</button>
+        <span id="colorName" style="font-size:13px;color:#5b6068">ホワイトノーヴァ</span>
+      </div>
+      <div class="keys">
+        <b>↑/W</b> アクセル <b>↓/S</b> ブレーキ <b>←→/A D</b> ハンドル<br>
+        <b>Q</b>/<b>E</b> ウィンカー <b>X</b> ハザード <b>H</b> ホーン <b>R</b> ギアD/R切替<br>
+        <b>C</b> カメラ <b>L</b> ライト/昼夜 <b>Space</b> サイドブレーキ <b>P</b> ポーズ<br>
+        ゲームパッド: 左スティック操舵、RTアクセル、LTブレーキ対応
+      </div>
+      <div class="row"><button class="btn primary" id="btnStart">エンジン始動 ▶</button></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="pauseMenu" style="display:none">
+    <div class="card" style="max-width:380px">
+      <h2>⏸ 一時停止</h2>
+      <div class="row"><button class="btn primary" id="btnResume">再開する</button></div>
+      <div class="row">
+        <button class="btn" id="btnRestart" style="flex:1">最初から</button>
+        <button class="btn" id="btnQuit" style="flex:1">終了（メニューへ）</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="resultMenu" style="display:none">
+    <div class="card" style="max-width:440px">
+      <h2 id="resultTitle">🏁 検定結果</h2>
+      <div class="bigscore" id="resultScore">100点</div>
+      <p id="resultSub" style="text-align:center"></p>
+      <ul id="resultList"></ul>
+      <div class="row">
+        <button class="btn primary" id="btnAgain" style="flex:1">もう一度</button>
+        <button class="btn" id="btnResultQuit">メニューへ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   ロジック部（DOM非依存・Nodeテスト可能）
+   ============================================================ */
+var SEG_LEN = 300;          // 1セグメントの長さ
+var ROAD_W = 2000;          // 道路半幅
+var MAX_SPEED = 10500;      // 内部速度上限 ≒ 120km/h
+var MAX_KMH = 120;
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function overlap(x1, w1, x2, w2, pct) {
+  var h = (pct || 1) / 2;
+  return !(x1 + w1 * h < x2 - w2 * h || x1 - w1 * h > x2 + w2 * h);
+}
+
+/* コース定義: [区間数, カーブ, 高低] の列で一周コースを作る */
+var COURSE_PLAN = [
+  [30, 0, 0], [24, -2, 0], [26, 0, 6], [24, 2.5, 0], [30, 0, -4],
+  [22, -3.5, 0], [28, 0, 8], [24, 3, -6], [30, 0, 0], [22, -2.5, 4],
+  [26, 0, -8], [24, 4, 0], [28, 0, 0], [22, -3, 6], [26, 0, -4],
+  [24, 2, 0], [40, 0, 0]
+];
+/* イベント位置はセグメント番号で指定（コース総数に対して割合で決める） */
+function buildTrack() {
+  var segments = [];
+  var y = 0;
+  function addSeg(curve, yy) {
+    var n = segments.length;
+    segments.push({
+      index: n, curve: curve,
+      p1: { world: { y: y, z: n * SEG_LEN }, camera: {}, screen: {} },
+      p2: { world: { y: yy, z: (n + 1) * SEG_LEN }, camera: {}, screen: {} },
+      sprites: [], cars: [], color: Math.floor(n / 3) % 2
+    });
+    y = yy;
+  }
+  function addRoad(enter, hold, leave, curve, dy) {
+    var startY = y, total = enter + hold + leave;
+    for (var n = 0; n < enter; n++) addSeg(curve * n / enter, startY + dy * (n / total));
+    for (var n2 = 0; n2 < hold; n2++) addSeg(curve, startY + dy * ((enter + n2) / total));
+    for (var n3 = 0; n3 < leave; n3++) addSeg(curve * (1 - n3 / leave), startY + dy * ((enter + hold + n3) / total));
+  }
+  COURSE_PLAN.forEach(function (p) {
+    var third = Math.max(4, Math.floor(p[0] / 3));
+    addRoad(third, p[0] - third * 2, third, p[1], p[2] * 60);
+  });
+  /* 最初と最後の高さを合わせてループ可能に */
+  var lastY = segments[segments.length - 1].p2.world.y;
+  segments.forEach(function (s, i) {
+    var t = i / segments.length;
+    s.p1.world.y -= lastY * t;
+    s.p2.world.y -= lastY * ((i + 1) / segments.length);
+  });
+  /* スプライト配置（決定的な擬似乱数） */
+  var seed = 12345;
+  function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+  segments.forEach(function (s, i) {
+    if (i % 5 === 0) s.sprites.push({ type: 'lamp', offset: -1.35 });
+    if (i % 5 === 2) s.sprites.push({ type: 'lamp', offset: 1.35 });
+    if (i % 3 === 0 && rnd() < 0.75) s.sprites.push({ type: rnd() < 0.55 ? 'tree' : 'building', offset: (rnd() < 0.5 ? -1 : 1) * (1.9 + rnd() * 1.6), v: rnd() });
+    if (i % 7 === 3 && rnd() < 0.6) s.sprites.push({ type: 'tree', offset: (rnd() < 0.5 ? -1 : 1) * (1.7 + rnd()), v: rnd() });
+  });
+  return segments;
+}
+
+function DriveSim(mode) {
+  this.mode = mode || 'course';
+  this.segments = buildTrack();
+  this.trackLength = this.segments.length * SEG_LEN;
+  var N = this.segments.length;
+  /* 信号・一時停止・指示・制限速度の配置 */
+  this.lights = [
+    { seg: Math.floor(N * 0.20), offset: 0 },
+    { seg: Math.floor(N * 0.55), offset: 5 },
+    { seg: Math.floor(N * 0.82), offset: 9 }
+  ];
+  this.stopSeg = Math.floor(N * 0.38);
+  this.checkpoints = [
+    { seg: 0, text: 'まっすぐ進んでください', arrow: '⬆' },
+    { seg: Math.floor(N * 0.10), text: '次のカーブを左へ（ウィンカー）', arrow: '⬅' },
+    { seg: Math.floor(N * 0.17), text: '信号があります。青で進んでください', arrow: '🚦' },
+    { seg: Math.floor(N * 0.30), text: '次のカーブを右へ（ウィンカー）', arrow: '➡' },
+    { seg: Math.floor(N * 0.35), text: '一時停止標識です。止まってください', arrow: '🛑' },
+    { seg: Math.floor(N * 0.48), text: '次のカーブを左へ（ウィンカー）', arrow: '⬅' },
+    { seg: Math.floor(N * 0.65), text: '制限速度30km/h区間です', arrow: '⚠' },
+    { seg: Math.floor(N * 0.74), text: '次のカーブを右へ（ウィンカー）', arrow: '➡' },
+    { seg: Math.floor(N * 0.90), text: 'まもなくゴールです', arrow: '🏁' }
+  ];
+  /* ウィンカー必須カーブ区間（開始セグメントと方向） */
+  this.turnZones = [];
+  var inTurn = 0;
+  for (var i = 0; i < N; i++) {
+    var c = this.segments[i].curve;
+    var dir = c < -2.3 ? -1 : (c > 2.3 ? 1 : 0);
+    if (dir !== 0 && inTurn === 0) this.turnZones.push({ seg: i, dir: dir, checked: false });
+    inTurn = dir;
+  }
+  this.reset();
+}
+DriveSim.prototype.speedLimitAt = function (segIdx) {
+  var N = this.segments.length, f = segIdx / N;
+  if (f > 0.63 && f < 0.78) return 30;
+  if (f > 0.25 && f < 0.45) return 50;
+  return 40;
+};
+DriveSim.prototype.lightState = function (light, time) {
+  var t = ((time + light.offset) % 14 + 14) % 14;
+  if (t < 6) return 'green';
+  if (t < 7.5) return 'yellow';
+  return 'red';
+};
+DriveSim.prototype.reset = function () {
+  this.position = 0; this.playerX = 0.35; this.speed = 0;
+  this.steerAngle = 0; this.gear = 'D'; this.blinker = 0; this.hazard = false;
+  this.time = 0; this.score = 100; this.deductions = []; this.events = [];
+  this.finished = false; this.finishTime = 0;
+  this._speedingTimer = 0; this._speedingCd = 0; this._offroadCd = 0; this._crashCd = 0;
+  this._stoppedAtStop = false; this._stopChecked = false;
+  this.lights.forEach(function (l) { l.checked = false; });
+  this.turnZones.forEach(function (z) { z.checked = false; z.seen = false; });
+  /* AI車両 */
+  this.cars = [];
+  var lanes = [-0.45, 0.45];
+  for (var i = 0; i < 16; i++) {
+    var seg = 40 + i * 26 + (i % 3) * 5;
+    if (seg >= this.segments.length - 10) break;
+    this.cars.push({
+      z: seg * SEG_LEN, offset: lanes[i % 2], speed: MAX_SPEED * (0.30 + (i % 4) * 0.05),
+      color: ['#3a6fd8', '#e8e8e8', '#888f99', '#2e9e5b', '#f2b134', '#7a4fd0'][i % 6],
+      w: 0.62
+    });
+  }
+};
+DriveSim.prototype.kmh = function () { return Math.abs(this.speed) / MAX_SPEED * MAX_KMH; };
+DriveSim.prototype.rpm = function () {
+  if (this.gear === 'P' || this.gear === 'N') return 800 + (this._throttle || 0) * 2600;
+  var k = this.kmh();
+  var gearRatio = [0, 28, 48, 72, 100, 140];
+  var g = this.gearNum();
+  var lo = g <= 1 ? 0 : gearRatio[g - 1], hi = gearRatio[g] || 140;
+  var f = clamp((k - lo) / Math.max(1, hi - lo), 0, 1);
+  return 900 + f * 5200 + (this._throttle || 0) * 500;
+};
+DriveSim.prototype.gearNum = function () {
+  if (this.gear !== 'D') return 0;
+  var k = this.kmh();
+  return k < 28 ? 1 : k < 48 ? 2 : k < 72 ? 3 : k < 100 ? 4 : 5;
+};
+DriveSim.prototype.deduct = function (points, label) {
+  if (this.mode !== 'course' || this.finished) return;
+  this.score = Math.max(0, this.score - points);
+  this.deductions.push({ points: points, label: label, time: this.time });
+  this.events.push({ type: 'deduct', points: points, label: label });
+};
+DriveSim.prototype.playerSegment = function () {
+  var idx = Math.floor(this.position / SEG_LEN) % this.segments.length;
+  if (idx < 0) idx += this.segments.length;
+  return this.segments[idx];
+};
+DriveSim.prototype.update = function (dt, input) {
+  if (this.finished) return;
+  dt = Math.min(dt, 0.05);
+  this.time += dt;
+  this._throttle = input.throttle || 0;
+  var seg = this.playerSegment();
+  var speedPct = Math.abs(this.speed) / MAX_SPEED;
+  var startPosition = this.position;
+
+  /* ハンドル（戻りあり） */
+  var steerTarget = clamp(input.steer || 0, -1, 1);
+  var steerRate = steerTarget !== 0 ? 5.5 : 4.0;
+  this.steerAngle += clamp(steerTarget - this.steerAngle, -steerRate * dt, steerRate * dt);
+
+  /* 加減速 */
+  var accel = 0;
+  if (this.gear === 'D') accel = (input.throttle || 0) * MAX_SPEED * 0.34;
+  else if (this.gear === 'R') accel = -(input.throttle || 0) * MAX_SPEED * 0.10;
+  var brake = (input.brake || 0) * MAX_SPEED * 0.55;
+  var drag = this.speed * 0.16 + Math.sign(this.speed) * MAX_SPEED * 0.010;
+  if (Math.abs(this.speed) < MAX_SPEED * 0.012 && !input.throttle) drag = this.speed * 4;
+  this.speed += accel * dt;
+  if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);
+  else if (this.speed < 0) this.speed = Math.min(0, this.speed + brake * dt);
+  this.speed -= drag * dt * (input.throttle ? 0.35 : 1);
+  if (input.handbrake) this.speed -= this.speed * Math.min(1, 3.2 * dt);
+  var offroad = Math.abs(this.playerX) > 1.02;
+  if (offroad && Math.abs(this.speed) > MAX_SPEED * 0.22) {
+    this.speed -= Math.sign(this.speed) * MAX_SPEED * 0.30 * dt;
+  }
+  this.speed = clamp(this.speed, -MAX_SPEED * 0.18, MAX_SPEED);
+
+  /* 横移動＋カーブの遠心力 */
+  var dx = dt * 2.1 * speedPct;
+  this.playerX += dx * this.steerAngle * (this.speed < 0 ? -1 : 1);
+  this.playerX -= dx * speedPct * seg.curve * 0.32;
+  this.playerX = clamp(this.playerX, -2.4, 2.4);
+
+  this.position += this.speed * dt;
+  if (this.position < 0) this.position = 0;
+
+  /* AI車両 */
+  for (var i = 0; i < this.cars.length; i++) {
+    var car = this.cars[i];
+    car.z += car.speed * dt;
+    if (car.z >= this.trackLength) car.z -= this.trackLength;
+  }
+
+  var segIdx = seg.index;
+  var kmh = this.kmh();
+
+  /* 制限速度 */
+  this._speedingCd -= dt;
+  if (kmh > this.speedLimitAt(segIdx) + 6 && this.speed > 0) {
+    this._speedingTimer += dt;
+    if (this._speedingTimer > 2 && this._speedingCd <= 0) {
+      this.deduct(5, '速度超過（制限' + this.speedLimitAt(segIdx) + 'km/h）');
+      this._speedingCd = 6; this._speedingTimer = 0;
+    }
+  } else this._speedingTimer = 0;
+
+  /* コースアウト */
+  this._offroadCd -= dt;
+  if (offroad && kmh > 12 && this._offroadCd <= 0) {
+    this.deduct(5, 'コースアウト・縁石接触');
+    this._offroadCd = 5;
+    this.events.push({ type: 'rumble' });
+  }
+
+  /* 他車との衝突 */
+  this._crashCd -= dt;
+  for (var j = 0; j < this.cars.length; j++) {
+    var c2 = this.cars[j];
+    var dz = c2.z - this.position;
+    if (dz > -SEG_LEN * 0.7 && dz < SEG_LEN * 0.7 && overlap(this.playerX, 0.52, c2.offset, c2.w, 0.72)) {
+      if (Math.abs(this.speed) > c2.speed * 0.6 && this._crashCd <= 0) {
+        this.deduct(10, '他車と接触');
+        this.events.push({ type: 'crash' });
+        this._crashCd = 4;
+      }
+      if (this.speed > c2.speed) this.speed = c2.speed * 0.92;
+    }
+  }
+
+  /* ウィンカー必須カーブ */
+  for (var k = 0; k < this.turnZones.length; k++) {
+    var zone = this.turnZones[k];
+    if (!zone.checked && segIdx >= zone.seg - 26 && segIdx <= zone.seg + 4 && this.speed > 0) {
+      if (this.blinker === zone.dir || this.hazard) zone.seen = true;
+      if (segIdx >= zone.seg - 2) {
+        zone.checked = true;
+        if (!zone.seen) {
+          this.deduct(5, zone.dir < 0 ? '左折時ウィンカー未使用' : '右折時ウィンカー未使用');
+        }
+      }
+    }
+  }
+
+  /* 信号 */
+  for (var m = 0; m < this.lights.length; m++) {
+    var light = this.lights[m];
+    var lineZ = light.seg * SEG_LEN;
+    if (!light.checked && startPosition < lineZ && this.position >= lineZ) {
+      light.checked = true;
+      var st = this.lightState(light, this.time);
+      if (st === 'red') this.deduct(15, '赤信号無視');
+      else if (st === 'yellow' && kmh > 25) this.deduct(5, '黄信号で無理に進入');
+      else this.events.push({ type: 'good', label: '信号通過OK' });
+    }
+  }
+
+  /* 一時停止 */
+  var stopZ = this.stopSeg * SEG_LEN;
+  if (this.position > stopZ - SEG_LEN * 16 && this.position < stopZ && kmh < 1.5) {
+    this._stoppedAtStop = true;
+  }
+  if (!this._stopChecked && startPosition < stopZ && this.position >= stopZ) {
+    this._stopChecked = true;
+    if (!this._stoppedAtStop) this.deduct(10, '一時停止無視');
+    else this.events.push({ type: 'good', label: '一時停止OK' });
+  }
+
+  /* ゴール / ループ */
+  if (this.mode === 'course') {
+    if (this.position >= this.trackLength - SEG_LEN * 6) {
+      this.finished = true;
+      this.finishTime = this.time;
+      this.events.push({ type: 'finish', score: this.score });
+    }
+  } else if (this.position >= this.trackLength) {
+    this.position -= this.trackLength;
+    this.lights.forEach(function (l) { l.checked = false; });
+    this.turnZones.forEach(function (z) { z.checked = false; z.seen = false; });
+    this._stopChecked = false; this._stoppedAtStop = false;
+  }
+};
+DriveSim.prototype.currentInstruction = function () {
+  var segIdx = this.playerSegment().index;
+  var cur = this.checkpoints[0];
+  for (var i = 0; i < this.checkpoints.length; i++) {
+    if (segIdx >= this.checkpoints[i].seg) cur = this.checkpoints[i];
+  }
+  return cur;
+};
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { DriveSim: DriveSim, SEG_LEN: SEG_LEN, MAX_SPEED: MAX_SPEED };
+}
+
+/* ============================================================
+   UI / 描画 / 音（ブラウザのみ）
+   ============================================================ */
+if (typeof document !== 'undefined') (function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('game'), ctx = canvas.getContext('2d');
+  var W = 0, H = 0, quality = 'std', soundOn = true, mode = 'course';
+  var bodyColor = '#f2f3f5';
+  var sim = null, running = false, paused = false, lastTs = 0;
+  var cameraMode = 0; /* 0後方 1ボンネット 2俯瞰 */
+  var night = 0; /* 0昼 1夕方 2夜 */
+  var lightsOn = false;
+  var input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  var keys = {};
+  var blinkTimer = 0;
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1 : 1.5);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize); resize();
+
+  /* ---------- 音 ---------- */
+  var AC = null, engineOsc = null, engineGain = null, engineFilter = null;
+  function initAudio() {
+    if (!soundOn || AC) { if (AC && AC.state === 'suspended') AC.resume(); return; }
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      engineOsc = AC.createOscillator(); engineOsc.type = 'sawtooth';
+      engineFilter = AC.createBiquadFilter(); engineFilter.type = 'lowpass'; engineFilter.frequency.value = 500;
+      engineGain = AC.createGain(); engineGain.gain.value = 0;
+      engineOsc.connect(engineFilter); engineFilter.connect(engineGain); engineGain.connect(AC.destination);
+      engineOsc.start();
+    } catch (e) { AC = null; }
+  }
+  function beep(freq, dur, type, vol, delay) {
+    if (!AC || !soundOn) return;
+    var t = AC.currentTime + (delay || 0);
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noiseBurst(dur, vol) {
+    if (!AC || !soundOn) return;
+    var len = AC.sampleRate * dur, buf = AC.createBuffer(1, len, AC.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    var src = AC.createBufferSource(); src.buffer = buf;
+    var g = AC.createGain(); g.gain.value = vol;
+    var f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+    src.connect(f); f.connect(g); g.connect(AC.destination); src.start();
+  }
+  function horn() { beep(370, 0.45, 'square', 0.10); beep(466, 0.45, 'square', 0.10); }
+
+  /* ---------- 入力 ---------- */
+  function bindHold(id, on, off) {
+    var el = $(id);
+    var start = function (e) { e.preventDefault(); el.classList.add('on'); on(); };
+    var end = function (e) { e.preventDefault(); el.classList.remove('on'); off(); };
+    el.addEventListener('pointerdown', start);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointerleave', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+  var touchSteer = 0;
+  bindHold('btnLeft', function () { touchSteer = -1; }, function () { if (touchSteer < 0) touchSteer = 0; });
+  bindHold('btnRight', function () { touchSteer = 1; }, function () { if (touchSteer > 0) touchSteer = 0; });
+  bindHold('btnAccel', function () { input.throttle = 1; }, function () { input.throttle = 0; });
+  bindHold('btnBrake', function () { input.brake = 1; }, function () { input.brake = 0; });
+  $('btnBlinkL').addEventListener('click', function () { setBlinker(-1); });
+  $('btnBlinkR').addEventListener('click', function () { setBlinker(1); });
+  $('btnGear').addEventListener('click', toggleGear);
+  $('btnHorn').addEventListener('click', horn);
+  $('btnCamera').addEventListener('click', function () { cameraMode = (cameraMode + 1) % 3; });
+  $('btnLight').addEventListener('click', cycleLight);
+  $('btnPause').addEventListener('click', pauseGame);
+  function setBlinker(dir) {
+    if (!sim) return;
+    sim.hazard = false;
+    sim.blinker = sim.blinker === dir ? 0 : dir;
+    updateBlinkButtons();
+  }
+  function updateBlinkButtons() {
+    $('btnBlinkL').classList.toggle('on', !!sim && (sim.blinker < 0 || sim.hazard));
+    $('btnBlinkR').classList.toggle('on', !!sim && (sim.blinker > 0 || sim.hazard));
+  }
+  function toggleGear() {
+    if (!sim) return;
+    if (sim.kmh() > 3) { popup('停車してからギアを変えてください', true); return; }
+    sim.gear = sim.gear === 'D' ? 'R' : 'D';
+    $('btnGear').innerHTML = 'ギア<br>' + sim.gear;
+    beep(sim.gear === 'R' ? 880 : 660, 0.12, 'sine', 0.08);
+  }
+  function cycleLight() {
+    night = (night + 1) % 3;
+    lightsOn = night > 0;
+    popup(night === 0 ? '昼間' : night === 1 ? '夕方・ライト点灯' : '夜間・ライト点灯', true);
+  }
+  window.addEventListener('keydown', function (e) {
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].indexOf(e.key) >= 0) e.preventDefault();
+    keys[e.key.toLowerCase()] = true;
+    if (!sim || !running) return;
+    var k = e.key.toLowerCase();
+    if (k === 'q') setBlinker(-1);
+    if (k === 'e') setBlinker(1);
+    if (k === 'x') { sim.hazard = !sim.hazard; if (sim.hazard) sim.blinker = 0; updateBlinkButtons(); }
+    if (k === 'h') horn();
+    if (k === 'r') toggleGear();
+    if (k === 'c') cameraMode = (cameraMode + 1) % 3;
+    if (k === 'l') cycleLight();
+    if (k === 'p' || k === 'escape') paused ? resumeGame() : pauseGame();
+  });
+  window.addEventListener('keyup', function (e) { keys[e.key.toLowerCase()] = false; });
+  var padPrev = {};
+  function pollGamepad() {
+    if (!navigator.getGamepads) return null;
+    var pads = navigator.getGamepads();
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (!p || !p.connected) continue;
+      var out = { steer: 0, throttle: 0, brake: 0 };
+      if (p.axes.length && Math.abs(p.axes[0]) > 0.12) out.steer = p.axes[0];
+      if (p.buttons[7]) out.throttle = p.buttons[7].value;
+      if (p.buttons[6]) out.brake = p.buttons[6].value;
+      if (p.buttons[0] && p.buttons[0].pressed) out.throttle = Math.max(out.throttle, 1);
+      if (p.buttons[1] && p.buttons[1].pressed) out.brake = Math.max(out.brake, 1);
+      var edge = function (idx, fn) {
+        var now = p.buttons[idx] && p.buttons[idx].pressed;
+        if (now && !padPrev[idx]) fn();
+        padPrev[idx] = now;
+      };
+      if (sim && running && !paused) {
+        edge(4, function () { setBlinker(-1); });
+        edge(5, function () { setBlinker(1); });
+        edge(2, horn);
+        edge(3, function () { cameraMode = (cameraMode + 1) % 3; });
+        edge(9, function () { paused ? resumeGame() : pauseGame(); });
+      }
+      return out;
+    }
+    return null;
+  }
+
+  /* ---------- メニュー ---------- */
+  function selectMode(m) {
+    mode = m;
+    $('modeCourse').classList.toggle('sel', m === 'course');
+    $('modeFree').classList.toggle('sel', m === 'free');
+  }
+  $('modeCourse').addEventListener('click', function () { selectMode('course'); });
+  $('modeFree').addEventListener('click', function () { selectMode('free'); });
+  $('qLow').addEventListener('click', function () { quality = 'low'; $('qLow').classList.add('sel'); $('qStd').classList.remove('sel'); resize(); });
+  $('qStd').addEventListener('click', function () { quality = 'std'; $('qStd').classList.add('sel'); $('qLow').classList.remove('sel'); resize(); });
+  $('soundOn').addEventListener('click', function () { soundOn = true; $('soundOn').classList.add('sel'); $('soundOff').classList.remove('sel'); });
+  $('soundOff').addEventListener('click', function () { soundOn = false; $('soundOff').classList.add('sel'); $('soundOn').classList.remove('sel'); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-color]'), function (el) {
+    el.addEventListener('click', function () {
+      bodyColor = el.getAttribute('data-color');
+      $('colorName').textContent = el.getAttribute('data-name');
+      Array.prototype.forEach.call(document.querySelectorAll('[data-color]'), function (o) { o.classList.remove('sel'); });
+      el.classList.add('sel');
+    });
+  });
+  $('btnStart').addEventListener('click', startGame);
+  $('btnResume').addEventListener('click', resumeGame);
+  $('btnRestart').addEventListener('click', function () { $('pauseMenu').style.display = 'none'; startGame(); });
+  $('btnQuit').addEventListener('click', quitToMenu);
+  $('btnAgain').addEventListener('click', function () { $('resultMenu').style.display = 'none'; startGame(); });
+  $('btnResultQuit').addEventListener('click', function () { $('resultMenu').style.display = 'none'; quitToMenu(); });
+
+  function startGame() {
+    initAudio();
+    sim = new DriveSim(mode);
+    running = true; paused = false; lastTs = 0; blinkTimer = 0;
+    $('menu').style.display = 'none';
+    $('pauseMenu').style.display = 'none';
+    $('resultMenu').style.display = 'none';
+    $('hud').style.display = 'block';
+    $('touch').style.display = 'block';
+    $('btnGear').innerHTML = 'ギア<br>D';
+    $('popups').innerHTML = '';
+    updateBlinkButtons();
+    popup(mode === 'course' ? '検定開始！指示に従ってください' : 'フリードライブ開始', true);
+    beep(523, 0.15, 'sine', 0.1); beep(784, 0.25, 'sine', 0.1, 0.16);
+    requestAnimationFrame(frame);
+  }
+  function pauseGame() {
+    if (!running || paused) return;
+    paused = true;
+    $('pauseMenu').style.display = 'flex';
+    if (engineGain) engineGain.gain.value = 0;
+  }
+  function resumeGame() {
+    paused = false; lastTs = 0;
+    $('pauseMenu').style.display = 'none';
+    requestAnimationFrame(frame);
+  }
+  function quitToMenu() {
+    running = false; paused = false;
+    $('pauseMenu').style.display = 'none';
+    $('hud').style.display = 'none';
+    $('touch').style.display = 'none';
+    $('menu').style.display = 'flex';
+    if (engineGain) engineGain.gain.value = 0;
+  }
+  function popup(text, good) {
+    var d = document.createElement('div');
+    d.className = 'popup' + (good ? ' good' : '');
+    d.textContent = text;
+    $('popups').appendChild(d);
+    setTimeout(function () { d.remove(); }, 2650);
+    while ($('popups').children.length > 2) $('popups').firstChild.remove();
+  }
+  function showResult() {
+    running = false;
+    var pass = sim.score >= 70;
+    $('resultTitle').textContent = pass ? '🎉 合格！' : '🏁 検定結果';
+    var sc = $('resultScore');
+    sc.textContent = sim.score + '点';
+    sc.className = 'bigscore ' + (pass ? 'pass' : 'fail');
+    var t = Math.floor(sim.finishTime);
+    $('resultSub').textContent = (pass ? '合格（70点以上）' : '不合格（70点未満）') +
+      '　タイム ' + Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+    var ul = $('resultList'); ul.innerHTML = '';
+    if (!sim.deductions.length) {
+      ul.innerHTML = '<li><span>減点なし。完璧な運転でした！</span><b>±0</b></li>';
+    } else {
+      var agg = {};
+      sim.deductions.forEach(function (d) {
+        agg[d.label] = agg[d.label] || { n: 0, p: 0 };
+        agg[d.label].n++; agg[d.label].p += d.points;
+      });
+      Object.keys(agg).forEach(function (label) {
+        var li = document.createElement('li');
+        li.innerHTML = '<span></span><b></b>';
+        li.children[0].textContent = label + (agg[label].n > 1 ? ' ×' + agg[label].n : '');
+        li.children[1].textContent = '-' + agg[label].p + '点';
+        ul.appendChild(li);
+      });
+    }
+    $('touch').style.display = 'none';
+    $('resultMenu').style.display = 'flex';
+    if (engineGain) engineGain.gain.value = 0;
+    if (pass) { beep(523, .18, 'sine', .12); beep(659, .18, 'sine', .12, .18); beep(784, .35, 'sine', .12, .36); }
+    else { beep(392, .3, 'sine', .12); beep(311, .45, 'sine', .12, .3); }
+  }
+
+  /* ---------- メインループ ---------- */
+  function frame(ts) {
+    if (!running || paused) return;
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+
+    var steer = touchSteer;
+    if (keys['arrowleft'] || keys['a']) steer = -1;
+    if (keys['arrowright'] || keys['d']) steer = 1;
+    var throttle = input.throttle, brake = input.brake;
+    if (keys['arrowup'] || keys['w']) throttle = 1;
+    if (keys['arrowdown'] || keys['s']) brake = 1;
+    var pad = pollGamepad();
+    if (pad) {
+      if (pad.steer) steer = pad.steer;
+      throttle = Math.max(throttle, pad.throttle);
+      brake = Math.max(brake, pad.brake);
+    }
+    sim.update(dt, { throttle: throttle, brake: brake, steer: steer, handbrake: !!keys[' '] });
+    blinkTimer += dt;
+    if ((sim.blinker !== 0 || sim.hazard) && blinkTimer > 0.42) {
+      blinkTimer = 0;
+      beep(1200, 0.03, 'square', 0.035);
+    }
+    sim.events.splice(0).forEach(function (ev) {
+      if (ev.type === 'deduct') { popup('−' + ev.points + '点 ' + ev.label); beep(196, 0.25, 'sawtooth', 0.07); }
+      else if (ev.type === 'good') popup('✓ ' + ev.label, true);
+      else if (ev.type === 'crash') noiseBurst(0.35, 0.5);
+      else if (ev.type === 'rumble') noiseBurst(0.18, 0.18);
+      else if (ev.type === 'finish') showResult();
+    });
+
+    /* エンジン音 */
+    if (AC && engineOsc && soundOn) {
+      var rpm = sim.rpm();
+      engineOsc.frequency.value = 28 + rpm / 42;
+      engineFilter.frequency.value = 320 + rpm / 9;
+      engineGain.gain.value = 0.028 + Math.abs(sim.speed) / MAX_SPEED * 0.05 + throttle * 0.02;
+    }
+
+    render();
+    updateHud();
+    if (running && !paused) requestAnimationFrame(frame);
+  }
+  function fmtTime(t) {
+    t = Math.floor(t);
+    return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+  }
+  function updateHud() {
+    $('scoreVal').textContent = sim.mode === 'course' ? sim.score : '—';
+    $('timeVal').textContent = fmtTime(sim.time);
+    var ins = sim.currentInstruction();
+    $('naviArrow').textContent = ins.arrow;
+    $('naviText').textContent = ins.text;
+    $('limitSign').textContent = sim.speedLimitAt(sim.playerSegment().index);
+  }
+
+  /* ---------- 描画 ---------- */
+  var CAMERA_DEPTH = 0.84;
+  function project(p, camX, camY, camZ) {
+    p.camera.x = (p.world.x || 0) - camX;
+    p.camera.y = p.world.y - camY;
+    p.camera.z = p.world.z - camZ;
+    p.screen.scale = CAMERA_DEPTH / Math.max(1, p.camera.z);
+    p.screen.x = Math.round(W / 2 + p.screen.scale * p.camera.x * W / 2);
+    p.screen.y = Math.round(H / 2 - p.screen.scale * p.camera.y * H / 2);
+    p.screen.w = Math.round(p.screen.scale * ROAD_W * W / 2);
+  }
+  function poly(x1, y1, x2, y2, x3, y3, x4, y4, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+    ctx.closePath(); ctx.fill();
+  }
+  function shade(hex, f) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = clamp(((n >> 16) & 255) * f, 0, 255) | 0;
+    var g = clamp(((n >> 8) & 255) * f, 0, 255) | 0;
+    var b = clamp((n & 255) * f, 0, 255) | 0;
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  var PALETTES = [
+    { sky: ['#7ec8f7', '#dff3ff'], grass: ['#57a84e', '#4c9a44'], road: ['#5a5e63', '#54585d'],
+      rumble: ['#e8e8e8', '#d64541'], lane: '#ffffff', hill: '#7fb069', build: '#9db4c8' },
+    { sky: ['#f7a65c', '#ffe3b3'], grass: ['#4e7d46', '#446f3d'], road: ['#51555a', '#4b4f54'],
+      rumble: ['#e8e8e8', '#c23b37'], lane: '#f5f5f5', hill: '#6b7f5e', build: '#8a7f8d' },
+    { sky: ['#0b1526', '#1c2f4a'], grass: ['#24402a', '#1e3824'], road: ['#3c4046', '#363a40'],
+      rumble: ['#c9ccd1', '#a8322e'], lane: '#e8e8e8', hill: '#16283a', build: '#2c3e55' }
+  ];
+  function render() {
+    var pal = PALETTES[night];
+    var drawDist = quality === 'low' ? 48 : 78;
+    var baseSeg = sim.playerSegment();
+    var basePct = (sim.position % SEG_LEN) / SEG_LEN;
+    var playerZ = CAMERA_DEPTH * (cameraMode === 2 ? 2600 : 1150);
+    var playerSeg = sim.segments[Math.floor((sim.position + playerZ) / SEG_LEN) % sim.segments.length];
+    var playerPct = ((sim.position + playerZ) % SEG_LEN) / SEG_LEN;
+    var playerY = playerSeg.p1.world.y + (playerSeg.p2.world.y - playerSeg.p1.world.y) * playerPct;
+    var camH = cameraMode === 2 ? 2600 : cameraMode === 1 ? 820 : 1150;
+    var maxy = H;
+
+    /* 空・遠景 */
+    var grad = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+    grad.addColorStop(0, pal.sky[0]); grad.addColorStop(1, pal.sky[1]);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    if (night === 2) {
+      ctx.fillStyle = '#f5f3ce';
+      ctx.beginPath(); ctx.arc(W * 0.82, H * 0.12, 22, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      for (var s = 0; s < 40; s++) ctx.fillRect((s * 197) % W, (s * 89) % (H * 0.3), 2, 2);
+    } else {
+      ctx.fillStyle = night === 1 ? '#ffdf8a' : '#fff7ae';
+      ctx.beginPath(); ctx.arc(W * 0.82, H * (night === 1 ? 0.34 : 0.13), 30, 0, 7); ctx.fill();
+    }
+    /* 山・街並みシルエット（カーブでパララックス） */
+    var horizonShift = -baseSeg.curve * 26 - sim.playerX * 14;
+    ctx.fillStyle = pal.hill;
+    ctx.beginPath(); ctx.moveTo(0, H * 0.52);
+    for (var hx = 0; hx <= W; hx += 40) {
+      ctx.lineTo(hx, H * 0.52 - 26 - Math.abs(Math.sin((hx + horizonShift * 3) * 0.011)) * H * 0.10);
+    }
+    ctx.lineTo(W, H * 0.52); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = pal.build;
+    for (var bx = -60; bx < W + 60; bx += 74) {
+      var bh = 30 + ((bx * 37) % 53 + 53) % 53;
+      ctx.fillRect(bx + (horizonShift % 74), H * 0.52 - bh, 52, bh);
+      if (night === 2) {
+        ctx.fillStyle = '#ffd34d';
+        for (var wy = 0; wy < 3; wy++) for (var wx = 0; wx < 3; wx++)
+          if ((bx + wx * 7 + wy * 13) % 3) ctx.fillRect(bx + (horizonShift % 74) + 7 + wx * 15, H * 0.52 - bh + 8 + wy * 15, 7, 9);
+        ctx.fillStyle = pal.build;
+      }
+    }
+    ctx.fillStyle = pal.grass[0]; ctx.fillRect(0, H * 0.52, W, H * 0.48);
+
+    /* 道路セグメント投影 */
+    var x = 0, dx = -(baseSeg.curve * basePct);
+    var drawn = [];
+    for (var n = 0; n < drawDist; n++) {
+      var seg = sim.segments[(baseSeg.index + n) % sim.segments.length];
+      var looped = seg.index < baseSeg.index;
+      var fog = Math.pow(n / drawDist, 2) * (night === 2 ? 0.55 : 0.32);
+      seg.looped = looped; seg.fog = fog;
+      seg.clip = maxy;
+      project(seg.p1, sim.playerX * ROAD_W - x, playerY + camH,
+        sim.position - (looped ? sim.trackLength : 0));
+      project(seg.p2, sim.playerX * ROAD_W - x - dx, playerY + camH,
+        sim.position - (looped ? sim.trackLength : 0));
+      x += dx; dx += seg.curve;
+      if (seg.p1.camera.z <= CAMERA_DEPTH || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxy) continue;
+      drawn.push(seg);
+      maxy = seg.p1.screen.y;
+    }
+    /* 奥から手前へ描画 */
+    for (var i = drawn.length - 1; i >= 0; i--) {
+      var sg = drawn[i];
+      var c = sg.color;
+      ctx.fillStyle = pal.grass[c];
+      ctx.fillRect(0, sg.p2.screen.y, W, sg.p1.screen.y - sg.p2.screen.y);
+      var r1 = sg.p1.screen.w / 7, r2 = sg.p2.screen.w / 7;
+      var l1 = sg.p1.screen.w / 46, l2 = sg.p2.screen.w / 46;
+      poly(sg.p1.screen.x - sg.p1.screen.w - r1, sg.p1.screen.y, sg.p1.screen.x - sg.p1.screen.w, sg.p1.screen.y,
+           sg.p2.screen.x - sg.p2.screen.w, sg.p2.screen.y, sg.p2.screen.x - sg.p2.screen.w - r2, sg.p2.screen.y, pal.rumble[c]);
+      poly(sg.p1.screen.x + sg.p1.screen.w + r1, sg.p1.screen.y, sg.p1.screen.x + sg.p1.screen.w, sg.p1.screen.y,
+           sg.p2.screen.x + sg.p2.screen.w, sg.p2.screen.y, sg.p2.screen.x + sg.p2.screen.w + r2, sg.p2.screen.y, pal.rumble[c]);
+      poly(sg.p1.screen.x - sg.p1.screen.w, sg.p1.screen.y, sg.p1.screen.x + sg.p1.screen.w, sg.p1.screen.y,
+           sg.p2.screen.x + sg.p2.screen.w, sg.p2.screen.y, sg.p2.screen.x - sg.p2.screen.w, sg.p2.screen.y, pal.road[c]);
+      if (c === 0) {
+        [-0.34, 0.34].forEach(function (laneX) {
+          poly(sg.p1.screen.x + sg.p1.screen.w * laneX - l1 / 2, sg.p1.screen.y,
+               sg.p1.screen.x + sg.p1.screen.w * laneX + l1 / 2, sg.p1.screen.y,
+               sg.p2.screen.x + sg.p2.screen.w * laneX + l2 / 2, sg.p2.screen.y,
+               sg.p2.screen.x + sg.p2.screen.w * laneX - l2 / 2, sg.p2.screen.y, pal.lane);
+        });
+      }
+      /* 停止線・横断歩道（信号/一時停止/ゴール） */
+      var isLine = sim.lights.some(function (l) { return l.seg === sg.index; }) ||
+                   sg.index === sim.stopSeg || sg.index === sim.segments.length - 7;
+      if (isLine) {
+        poly(sg.p1.screen.x - sg.p1.screen.w, sg.p1.screen.y, sg.p1.screen.x + sg.p1.screen.w, sg.p1.screen.y,
+             sg.p2.screen.x + sg.p2.screen.w, sg.p2.screen.y, sg.p2.screen.x - sg.p2.screen.w, sg.p2.screen.y,
+             sg.index === sim.segments.length - 7 ? '#222' : '#ffffff');
+        if (sg.index === sim.segments.length - 7) {
+          for (var cw = 0; cw < 8; cw++) {
+            var fx1 = -1 + cw * 0.25;
+            poly(sg.p1.screen.x + sg.p1.screen.w * fx1, sg.p1.screen.y,
+                 sg.p1.screen.x + sg.p1.screen.w * (fx1 + 0.125), sg.p1.screen.y,
+                 sg.p2.screen.x + sg.p2.screen.w * (fx1 + 0.125), sg.p2.screen.y,
+                 sg.p2.screen.x + sg.p2.screen.w * fx1, sg.p2.screen.y, '#fff');
+          }
+        }
+      }
+      if (sg.fog > 0.02) {
+        ctx.fillStyle = night === 2 ? 'rgba(11,21,38,' + sg.fog + ')' : 'rgba(220,238,250,' + sg.fog + ')';
+        ctx.fillRect(0, sg.p2.screen.y, W, sg.p1.screen.y - sg.p2.screen.y);
+      }
+      drawSprites(sg);
+      drawCarsInSegment(sg);
+    }
+
+    if (lightsOn) drawHeadlightGlow();
+    if (cameraMode === 0) drawPlayerCar();
+    else if (cameraMode === 1) drawBonnet();
+    drawGauges();
+    drawMirror();
+    drawMinimap();
+  }
+  function drawHeadlightGlow() {
+    var g = ctx.createRadialGradient(W / 2, H * 0.98, 40, W / 2, H * 0.98, H * 0.85);
+    g.addColorStop(0, 'rgba(255,240,180,.34)');
+    g.addColorStop(1, 'rgba(255,240,180,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  function spriteScale(seg) { return seg.p1.screen.scale; }
+  function drawSprites(seg) {
+    var scale = spriteScale(seg);
+    if (scale <= 0) return;
+    var destY = seg.p1.screen.y;
+    seg.sprites.forEach(function (sp) {
+      var destX = seg.p1.screen.x + scale * sp.offset * ROAD_W * W / 2;
+      var h;
+      if (sp.type === 'lamp') {
+        h = scale * 5200 * H / 2;
+        if (h < 4) return;
+        ctx.strokeStyle = '#3c434c'; ctx.lineWidth = Math.max(1, h * 0.03);
+        ctx.beginPath(); ctx.moveTo(destX, destY); ctx.lineTo(destX, destY - h);
+        ctx.lineTo(destX + (sp.offset < 0 ? h * 0.22 : -h * 0.22), destY - h); ctx.stroke();
+        ctx.fillStyle = night > 0 ? '#ffe9a3' : '#cfd6dd';
+        ctx.beginPath(); ctx.arc(destX + (sp.offset < 0 ? h * 0.24 : -h * 0.24), destY - h, Math.max(1.5, h * 0.045), 0, 7); ctx.fill();
+        if (night > 0) {
+          ctx.fillStyle = 'rgba(255,233,163,.16)';
+          ctx.beginPath(); ctx.arc(destX + (sp.offset < 0 ? h * 0.24 : -h * 0.24), destY - h, h * 0.3, 0, 7); ctx.fill();
+        }
+      } else if (sp.type === 'tree') {
+        h = scale * 4200 * H / 2;
+        if (h < 5) return;
+        ctx.fillStyle = '#5d4630';
+        ctx.fillRect(destX - h * 0.03, destY - h * 0.35, h * 0.06, h * 0.35);
+        ctx.fillStyle = night === 2 ? '#1d4028' : '#2e7d46';
+        ctx.beginPath(); ctx.arc(destX, destY - h * 0.62, h * 0.34, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(destX - h * 0.22, destY - h * 0.45, h * 0.24, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(destX + h * 0.22, destY - h * 0.45, h * 0.24, 0, 7); ctx.fill();
+      } else if (sp.type === 'building') {
+        h = scale * (5200 + (sp.v || 0) * 5200) * H / 2;
+        var w = h * 0.62;
+        if (h < 6) return;
+        ctx.fillStyle = ['#b8c4d0', '#d8c9b8', '#a8b8a0', '#c9b8c9'][Math.floor((sp.v || 0) * 4) % 4];
+        if (night === 2) ctx.fillStyle = '#33455c';
+        ctx.fillRect(destX - w / 2, destY - h, w, h);
+        ctx.fillStyle = night === 2 ? '#ffd34d' : 'rgba(70,100,130,.75)';
+        var cols = 3, rows = 5;
+        for (var r = 0; r < rows; r++) for (var cc = 0; cc < cols; cc++) {
+          if (night === 2 && (r * 3 + cc + Math.floor((sp.v || 0) * 10)) % 3 === 0) continue;
+          ctx.fillRect(destX - w / 2 + w * (0.14 + cc * 0.28), destY - h + h * (0.1 + r * 0.17), w * 0.16, h * 0.1);
+        }
+      }
+    });
+    /* 信号機 */
+    sim.lights.forEach(function (light) {
+      if (light.seg !== seg.index + 2) return;
+      var destX = seg.p1.screen.x + scale * 1.28 * ROAD_W * W / 2;
+      var h = scale * 5600 * H / 2;
+      if (h < 8) return;
+      ctx.strokeStyle = '#2c3138'; ctx.lineWidth = Math.max(1.5, h * 0.035);
+      ctx.beginPath(); ctx.moveTo(destX, destY); ctx.lineTo(destX, destY - h); ctx.stroke();
+      var bw = h * 0.16, bh = h * 0.42, bx = destX - bw / 2, by = destY - h - bh;
+      ctx.fillStyle = '#22262c';
+      roundRect(bx, by, bw, bh, bw * 0.18); ctx.fill();
+      var st = sim.lightState(light, sim.time);
+      var lamps = [['#ff3b30', st === 'red'], ['#ffcc00', st === 'yellow'], ['#2ee66b', st === 'green']];
+      lamps.forEach(function (lamp, i) {
+        ctx.fillStyle = lamp[1] ? lamp[0] : 'rgba(255,255,255,.14)';
+        ctx.beginPath(); ctx.arc(destX, by + bh * (0.2 + i * 0.3), bw * 0.3, 0, 7); ctx.fill();
+        if (lamp[1]) {
+          ctx.fillStyle = lamp[0].replace(')', ',.25)').replace('#ff3b30', 'rgba(255,59,48').replace('#ffcc00', 'rgba(255,204,0').replace('#2ee66b', 'rgba(46,230,107');
+          ctx.beginPath(); ctx.arc(destX, by + bh * (0.2 + i * 0.3), bw * 0.55, 0, 7); ctx.fill();
+        }
+      });
+    });
+    /* 一時停止標識 */
+    if (seg.index + 2 === sim.stopSeg) {
+      var sx = seg.p1.screen.x + scale * 1.28 * ROAD_W * W / 2;
+      var sh = scale * 4600 * H / 2;
+      if (sh >= 8) {
+        ctx.strokeStyle = '#555c64'; ctx.lineWidth = Math.max(1.5, sh * 0.03);
+        ctx.beginPath(); ctx.moveTo(sx, destY); ctx.lineTo(sx, destY - sh); ctx.stroke();
+        var r = sh * 0.21;
+        ctx.fillStyle = '#d64541';
+        ctx.beginPath();
+        for (var i = 0; i < 3; i++) {
+          var a = -Math.PI / 2 + i * Math.PI * 2 / 3;
+          var px = sx + Math.cos(a) * r, py = destY - sh - r * 0.4 + Math.sin(a) * r;
+          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '700 ' + Math.max(7, r * 0.52) + 'px sans-serif';
+        ctx.fillText('止まれ', sx, destY - sh - r * 0.32);
+      }
+    }
+    /* 制限速度標識 */
+    if (seg.index % 60 === 30) {
+      var lx = seg.p1.screen.x - scale * 1.28 * ROAD_W * W / 2;
+      var lh = scale * 4200 * H / 2;
+      if (lh >= 8) {
+        ctx.strokeStyle = '#555c64'; ctx.lineWidth = Math.max(1.5, lh * 0.03);
+        ctx.beginPath(); ctx.moveTo(lx, destY); ctx.lineTo(lx, destY - lh); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(lx, destY - lh - lh * 0.14, lh * 0.16, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#d64541'; ctx.lineWidth = lh * 0.055; ctx.stroke();
+        ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '800 ' + lh * 0.17 + 'px sans-serif';
+        ctx.fillText(String(sim.speedLimitAt(seg.index)), lx, destY - lh - lh * 0.13);
+      }
+    }
+  }
+  function roundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawCarsInSegment(seg) {
+    sim.cars.forEach(function (car) {
+      var carSeg = Math.floor(car.z / SEG_LEN) % sim.segments.length;
+      if (carSeg !== seg.index) return;
+      var scale = seg.p1.screen.scale;
+      var destX = seg.p1.screen.x + scale * car.offset * ROAD_W * W / 2;
+      var destY = seg.p1.screen.y;
+      var w = scale * 1650 * W / 2;
+      if (w < 4) return;
+      drawOtherCar(destX, destY, w, car);
+    });
+  }
+  function drawOtherCar(cx, bottom, w, car) {
+    var kind = Math.abs(Math.floor(car.z / 977)) % 3; /* 0軽 1セダン 2トラック */
+    var h = w * (kind === 2 ? 0.92 : kind === 0 ? 0.72 : 0.58);
+    var x = cx - w / 2, y = bottom - h;
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath(); ctx.ellipse(cx, bottom - h * 0.02, w * 0.52, h * 0.07, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#14161a';
+    ctx.fillRect(x + w * 0.04, bottom - h * 0.22, w * 0.16, h * 0.22);
+    ctx.fillRect(x + w * 0.80, bottom - h * 0.22, w * 0.16, h * 0.22);
+    if (kind === 2) {
+      ctx.fillStyle = '#e8ebee'; roundRect(x, y, w, h * 0.86, w * 0.03); ctx.fill();
+      ctx.strokeStyle = '#9aa2ab'; ctx.lineWidth = Math.max(1, w * 0.012); ctx.stroke();
+      ctx.fillStyle = car.color; ctx.fillRect(x, bottom - h * 0.30, w, h * 0.16);
+    } else {
+      ctx.fillStyle = car.color;
+      roundRect(x, bottom - h * 0.62, w, h * 0.52, w * 0.09); ctx.fill();
+      var cabW = w * (kind === 0 ? 0.82 : 0.72);
+      roundRect(cx - cabW / 2, y, cabW, h * 0.52, w * 0.10); ctx.fill();
+      ctx.fillStyle = night === 2 ? '#22344a' : '#a9c8dd';
+      roundRect(cx - cabW * 0.42, y + h * 0.07, cabW * 0.84, h * 0.34, w * 0.06); ctx.fill();
+    }
+    /* テールランプ */
+    ctx.fillStyle = '#ff2d20';
+    roundRect(x + w * 0.05, bottom - h * 0.48, w * 0.17, h * 0.10, 3); ctx.fill();
+    roundRect(x + w * 0.78, bottom - h * 0.48, w * 0.17, h * 0.10, 3); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(cx - w * 0.11, bottom - h * 0.34, w * 0.22, h * 0.13);
+  }
+
+  /* ---------- 自車: LEXUS CT200h 初代前期型（ZWA10）後方視点 ---------- */
+  function drawPlayerCar() {
+    var carW = Math.min(W * 0.34, 330);
+    if (W < 640) carW = W * 0.46;
+    var carH = carW * 0.62;
+    var cx = W / 2 + sim.steerAngle * W * 0.012;
+    var bottom = H - Math.max(86, H * 0.135);
+    var bounce = Math.abs(sim.speed) > 100 ? Math.sin(sim.time * 31) * Math.min(2.2, sim.kmh() / 45) : 0;
+    var tilt = sim.steerAngle * 0.035;
+    ctx.save();
+    ctx.translate(cx, bottom + bounce);
+    ctx.rotate(tilt);
+    var w = carW, h = carH, x = -w / 2, y = -h;
+    var blinkOn = (sim.time % 0.84) < 0.42;
+    var brakeOn = input.brake > 0 || keys['arrowdown'] || keys['s'];
+
+    /* 影 */
+    ctx.fillStyle = 'rgba(0,0,0,.38)';
+    ctx.beginPath(); ctx.ellipse(0, -h * 0.015, w * 0.54, h * 0.075, 0, 0, 7); ctx.fill();
+    /* タイヤ */
+    ctx.fillStyle = '#101216';
+    roundRect(x + w * 0.015, -h * 0.30, w * 0.13, h * 0.30, w * 0.03); ctx.fill();
+    roundRect(x + w * 0.855, -h * 0.30, w * 0.13, h * 0.30, w * 0.03); ctx.fill();
+    ctx.fillStyle = '#3a3f46';
+    ctx.beginPath(); ctx.arc(x + w * 0.08, -h * 0.10, w * 0.038, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + w * 0.92, -h * 0.10, w * 0.038, 0, 7); ctx.fill();
+
+    /* 下部ボディ（控えめなリアバンパー） */
+    var bodyGrad = ctx.createLinearGradient(0, y, 0, 0);
+    bodyGrad.addColorStop(0, shade(bodyColor, 1.06));
+    bodyGrad.addColorStop(0.55, bodyColor);
+    bodyGrad.addColorStop(1, shade(bodyColor, 0.78));
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.03, -h * 0.06);
+    ctx.quadraticCurveTo(x, -h * 0.34, x + w * 0.045, -h * 0.52);
+    ctx.lineTo(x + w * 0.955, -h * 0.52);
+    ctx.quadraticCurveTo(x + w, -h * 0.34, x + w * 0.97, -h * 0.06);
+    ctx.quadraticCurveTo(0, h * 0.015, x + w * 0.03, -h * 0.06);
+    ctx.closePath(); ctx.fill();
+    /* バンパー下部ディフューザー風（前期型は控えめ） */
+    ctx.fillStyle = shade(bodyColor, 0.62);
+    roundRect(x + w * 0.10, -h * 0.115, w * 0.80, h * 0.075, h * 0.03); ctx.fill();
+    /* 小さなマフラー（ハイブリッドらしく控えめ・左下） */
+    ctx.fillStyle = '#6d7278';
+    ctx.beginPath(); ctx.ellipse(x + w * 0.17, -h * 0.055, w * 0.026, h * 0.022, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#24272c';
+    ctx.beginPath(); ctx.ellipse(x + w * 0.17, -h * 0.055, w * 0.016, h * 0.013, 0, 0, 7); ctx.fill();
+
+    /* キャビン〜リアガラス（ハッチバックの傾斜） */
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.075, -h * 0.50);
+    ctx.quadraticCurveTo(x + w * 0.13, -h * 0.86, x + w * 0.24, -h * 0.94);
+    ctx.lineTo(x + w * 0.76, -h * 0.94);
+    ctx.quadraticCurveTo(x + w * 0.87, -h * 0.86, x + w * 0.925, -h * 0.50);
+    ctx.closePath(); ctx.fill();
+    /* リアガラス */
+    var glass = ctx.createLinearGradient(0, y, 0, -h * 0.5);
+    glass.addColorStop(0, night === 2 ? '#1a2c42' : '#7fa8c4');
+    glass.addColorStop(1, night === 2 ? '#0e1a29' : '#3d5a70');
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.155, -h * 0.545);
+    ctx.quadraticCurveTo(x + w * 0.20, -h * 0.83, x + w * 0.27, -h * 0.885);
+    ctx.lineTo(x + w * 0.73, -h * 0.885);
+    ctx.quadraticCurveTo(x + w * 0.80, -h * 0.83, x + w * 0.845, -h * 0.545);
+    ctx.closePath(); ctx.fill();
+    /* ガラスの映り込み */
+    ctx.fillStyle = 'rgba(255,255,255,.20)';
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.30, -h * 0.875); ctx.lineTo(x + w * 0.44, -h * 0.875);
+    ctx.lineTo(x + w * 0.34, -h * 0.555); ctx.lineTo(x + w * 0.22, -h * 0.555);
+    ctx.closePath(); ctx.fill();
+    /* リアワイパー */
+    ctx.strokeStyle = '#1c1f24'; ctx.lineWidth = Math.max(2, w * 0.008); ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.50, -h * 0.565);
+    ctx.lineTo(x + w * 0.665, -h * 0.72);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + w * 0.50, -h * 0.565, w * 0.012, 0, 7);
+    ctx.fillStyle = '#1c1f24'; ctx.fill();
+
+    /* ルーフスポイラー */
+    ctx.fillStyle = shade(bodyColor, 0.92);
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.20, -h * 0.925);
+    ctx.quadraticCurveTo(0, -h * 1.005, x + w * 0.80, -h * 0.925);
+    ctx.lineTo(x + w * 0.775, -h * 0.885);
+    ctx.quadraticCurveTo(0, -h * 0.945, x + w * 0.225, -h * 0.885);
+    ctx.closePath(); ctx.fill();
+    /* ハイマウントストップランプ */
+    ctx.fillStyle = brakeOn ? '#ff2d20' : '#8e1f1a';
+    roundRect(-w * 0.075, -h * 0.952, w * 0.15, h * 0.026, h * 0.012); ctx.fill();
+    /* シャークフィンアンテナ */
+    ctx.fillStyle = shade(bodyColor, 0.88);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.022, -h * 0.985);
+    ctx.quadraticCurveTo(0, -h * 1.085, w * 0.030, -h * 0.985);
+    ctx.closePath(); ctx.fill();
+
+    /* サイドミラー */
+    ctx.fillStyle = shade(bodyColor, 0.9);
+    roundRect(x - w * 0.015, -h * 0.72, w * 0.085, h * 0.10, h * 0.035); ctx.fill();
+    roundRect(x + w * 0.93, -h * 0.72, w * 0.085, h * 0.10, h * 0.035); ctx.fill();
+
+    /* 前期型・横長テールランプ（L字強調なし、横に伸びる赤ライン＋クリア部） */
+    function tailLamp(side) { /* side -1左 1右 */
+      var lx = side < 0 ? x + w * 0.035 : x + w * 0.665;
+      var lw = w * 0.30, ly = -h * 0.515, lh = h * 0.105;
+      ctx.save();
+      ctx.beginPath();
+      if (side < 0) {
+        ctx.moveTo(lx, ly + lh * 0.25);
+        ctx.quadraticCurveTo(lx + lw * 0.5, ly - lh * 0.18, lx + lw, ly + lh * 0.12);
+        ctx.lineTo(lx + lw * 0.97, ly + lh);
+        ctx.quadraticCurveTo(lx + lw * 0.4, ly + lh * 1.08, lx + lw * 0.04, ly + lh * 0.8);
+      } else {
+        ctx.moveTo(lx + lw, ly + lh * 0.25);
+        ctx.quadraticCurveTo(lx + lw * 0.5, ly - lh * 0.18, lx, ly + lh * 0.12);
+        ctx.lineTo(lx + lw * 0.03, ly + lh);
+        ctx.quadraticCurveTo(lx + lw * 0.6, ly + lh * 1.08, lx + lw * 0.96, ly + lh * 0.8);
+      }
+      ctx.closePath(); ctx.clip();
+      ctx.fillStyle = brakeOn ? '#e02318' : '#a51d16';
+      ctx.fillRect(lx, ly - lh * 0.2, lw, lh * 1.35);
+      /* クリア（バックランプ）部 */
+      ctx.fillStyle = sim.gear === 'R' ? '#ffffff' : '#d9dee3';
+      var clearX = side < 0 ? lx + lw * 0.66 : lx + lw * 0.10;
+      ctx.fillRect(clearX, ly + lh * 0.18, lw * 0.24, lh * 0.62);
+      /* ウィンカー部 */
+      var blinkActive = blinkOn && (sim.hazard || sim.blinker === side);
+      ctx.fillStyle = blinkActive ? '#ffb400' : '#c46a12';
+      var blinkX = side < 0 ? lx + lw * 0.03 : lx + lw * 0.80;
+      ctx.fillRect(blinkX, ly + lh * 0.18, lw * 0.17, lh * 0.62);
+      /* 内部ライン */
+      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      ctx.fillRect(lx, ly + lh * 0.44, lw, lh * 0.09);
+      ctx.restore();
+      if (brakeOn) {
+        ctx.fillStyle = 'rgba(255,45,32,.22)';
+        ctx.beginPath(); ctx.ellipse(lx + lw / 2, ly + lh / 2, lw * 0.62, lh * 1.15, 0, 0, 7); ctx.fill();
+      }
+    }
+    tailLamp(-1); tailLamp(1);
+
+    /* テールゲートのキャラクターライン */
+    ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = Math.max(1, w * 0.004);
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.06, -h * 0.385);
+    ctx.quadraticCurveTo(0, -h * 0.355, x + w * 0.94, -h * 0.385);
+    ctx.stroke();
+
+    /* LEXUSエンブレム（Lマーク風・中央） */
+    var ex = 0, ey = -h * 0.435, er = w * 0.038;
+    ctx.strokeStyle = '#c8ccd2'; ctx.lineWidth = Math.max(1.6, w * 0.007);
+    ctx.beginPath(); ctx.ellipse(ex, ey, er * 1.25, er, 0, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#e8ebef'; ctx.lineWidth = Math.max(2, w * 0.010); ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ex - er * 0.42, ey - er * 0.58);
+    ctx.quadraticCurveTo(ex - er * 0.30, ey + er * 0.30, ex + er * 0.52, ey + er * 0.42);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ex - er * 0.05, ey - er * 0.62);
+    ctx.quadraticCurveTo(ex + er * 0.05, ey - er * 0.05, ex - er * 0.48, ey + er * 0.55);
+    ctx.stroke();
+
+    /* ナンバープレート */
+    var pw = w * 0.235, ph = h * 0.145, px = -pw / 2, py = -h * 0.345;
+    ctx.fillStyle = '#f7f7f2';
+    roundRect(px, py, pw, ph, 4); ctx.fill();
+    ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = '#1d5c38'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 ' + ph * 0.30 + 'px sans-serif';
+    ctx.fillText('宇都宮 300', 0, py + ph * 0.26);
+    ctx.font = '800 ' + ph * 0.52 + 'px sans-serif';
+    ctx.fillText('・26-10', 0, py + ph * 0.70);
+
+    /* CT200hバッジ（右）・ハイブリッドバッジ（左、青アクセント） */
+    ctx.textAlign = 'right';
+    ctx.fillStyle = bodyColor === '#f2f3f5' || bodyColor === '#b9bec6' ? '#565d66' : '#d7dbe0';
+    ctx.font = 'italic 700 ' + Math.max(9, w * 0.040) + 'px sans-serif';
+    ctx.fillText('CT200h', x + w * 0.945, -h * 0.295);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#3f7fbf';
+    ctx.font = 'italic 700 ' + Math.max(8, w * 0.030) + 'px sans-serif';
+    ctx.fillText('HYBRID', x + w * 0.055, -h * 0.295);
+
+    /* リフレクター */
+    ctx.fillStyle = '#b02a20';
+    roundRect(x + w * 0.055, -h * 0.165, w * 0.09, h * 0.032, 3); ctx.fill();
+    roundRect(x + w * 0.855, -h * 0.165, w * 0.09, h * 0.032, 3); ctx.fill();
+    ctx.restore();
+  }
+  /* ボンネット視点: 前期型の控えめなボンネットライン＋初期型ヘッドライト上端の示唆 */
+  function drawBonnet() {
+    var bw = Math.min(W * 0.86, 760), bh = H * 0.20;
+    var x = W / 2 - bw / 2, y = H - bh - Math.max(70, H * 0.11);
+    ctx.save();
+    ctx.translate(W / 2, y + bh);
+    ctx.rotate(sim.steerAngle * 0.012);
+    ctx.translate(-W / 2, -(y + bh));
+    var g = ctx.createLinearGradient(0, y, 0, y + bh);
+    g.addColorStop(0, shade(bodyColor, 1.05));
+    g.addColorStop(1, shade(bodyColor, 0.80));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x + bw * 0.06, y + bh);
+    ctx.quadraticCurveTo(x + bw * 0.10, y + bh * 0.28, x + bw * 0.24, y + bh * 0.10);
+    ctx.quadraticCurveTo(W / 2, y - bh * 0.04, x + bw * 0.76, y + bh * 0.10);
+    ctx.quadraticCurveTo(x + bw * 0.90, y + bh * 0.28, x + bw * 0.94, y + bh);
+    ctx.closePath(); ctx.fill();
+    /* ボンネットのプレスライン */
+    ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 2;
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + side * bw * 0.16, y + bh * 0.06);
+      ctx.quadraticCurveTo(W / 2 + side * bw * 0.30, y + bh * 0.45, W / 2 + side * bw * 0.36, y + bh * 0.98);
+      ctx.stroke();
+    });
+    /* 初期型ヘッドライト上端（切れ長） */
+    [-1, 1].forEach(function (side) {
+      var hx = W / 2 + side * bw * 0.40;
+      ctx.fillStyle = lightsOn ? '#fff3c4' : '#cfe0ea';
+      ctx.beginPath();
+      ctx.moveTo(hx - side * bw * 0.02, y + bh * 0.30);
+      ctx.quadraticCurveTo(hx + side * bw * 0.10, y + bh * 0.22, hx + side * bw * 0.13, y + bh * 0.52);
+      ctx.quadraticCurveTo(hx + side * bw * 0.05, y + bh * 0.58, hx - side * bw * 0.02, y + bh * 0.52);
+      ctx.closePath(); ctx.fill();
+      var blinkOn = (sim.time % 0.84) < 0.42;
+      if (blinkOn && (sim.hazard || sim.blinker === side)) {
+        ctx.fillStyle = '#ffb400';
+        ctx.beginPath(); ctx.arc(hx + side * bw * 0.10, y + bh * 0.42, bh * 0.09, 0, 7); ctx.fill();
+      }
+    });
+    ctx.restore();
+  }
+  /* ---------- メーター ---------- */
+  function drawGauge(cx, cy, r, value, max, label, unit, redFrom) {
+    ctx.fillStyle = 'rgba(10,16,24,.78)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    var start = Math.PI * 0.75, sweep = Math.PI * 1.5;
+    for (var i = 0; i <= 10; i++) {
+      var a = start + sweep * i / 10;
+      var isRed = redFrom && (i / 10 * max) >= redFrom;
+      ctx.strokeStyle = isRed ? '#ff5040' : '#e8ebef';
+      ctx.lineWidth = i % 5 === 0 ? 3 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r * 0.80, cy + Math.sin(a) * r * 0.80);
+      ctx.lineTo(cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 0.92);
+      ctx.stroke();
+      if (i % 2 === 0) {
+        ctx.fillStyle = '#e8ebef'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '700 ' + r * 0.20 + 'px sans-serif';
+        ctx.fillText(String(Math.round(max * i / 10 / (max > 20 ? 10 : 1))), cx + Math.cos(a) * r * 0.63, cy + Math.sin(a) * r * 0.63);
+      }
+    }
+    var va = start + sweep * clamp(value / max, 0, 1);
+    ctx.strokeStyle = '#ff5040'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(va) * r * 0.82, cy + Math.sin(va) * r * 0.82); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.09, 0, 7); ctx.fill();
+    ctx.fillStyle = '#aeb6c0'; ctx.textAlign = 'center';
+    ctx.font = '700 ' + r * 0.17 + 'px sans-serif';
+    ctx.fillText(label, cx, cy + r * 0.42);
+    ctx.fillStyle = '#fff'; ctx.font = '800 ' + r * 0.30 + 'px sans-serif';
+    ctx.fillText(unit, cx, cy + r * 0.68);
+  }
+  function drawGauges() {
+    var r = clamp(Math.min(W, H) * 0.105, 46, 84);
+    var cy = H - r - Math.max(96, H * 0.145);
+    var kmh = Math.round(sim.kmh());
+    drawGauge(W / 2 - r * 1.12, cy, r, kmh, 180, 'km/h', String(kmh), 0);
+    drawGauge(W / 2 + r * 1.12, cy, r, sim.rpm() / 1000, 8, 'x1000r/min', sim.gear + (sim.gear === 'D' ? sim.gearNum() : ''), 6);
+    /* ウィンカー表示 */
+    var blinkOn = (sim.time % 0.84) < 0.42;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '800 ' + r * 0.42 + 'px sans-serif';
+    ctx.fillStyle = blinkOn && (sim.hazard || sim.blinker < 0) ? '#3ddc5a' : 'rgba(255,255,255,.22)';
+    ctx.fillText('◀', W / 2 - r * 0.34, cy - r * 0.72);
+    ctx.fillStyle = blinkOn && (sim.hazard || sim.blinker > 0) ? '#3ddc5a' : 'rgba(255,255,255,.22)';
+    ctx.fillText('▶', W / 2 + r * 0.34, cy - r * 0.72);
+    if (lightsOn) {
+      ctx.fillStyle = '#7ec8f7'; ctx.font = '700 ' + r * 0.26 + 'px sans-serif';
+      ctx.fillText('💡', W / 2, cy - r * 0.72);
+    }
+    /* ハンドル表示 */
+    var hx = W / 2, hy = cy + r * 0.06, hr = r * 0.52;
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(sim.steerAngle * 2.1);
+    ctx.strokeStyle = 'rgba(240,242,245,.92)'; ctx.lineWidth = Math.max(4, r * 0.09);
+    ctx.beginPath(); ctx.arc(0, 0, hr, 0, 7); ctx.stroke();
+    ctx.lineWidth = Math.max(3, r * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(-hr, 0); ctx.lineTo(hr, 0);
+    ctx.moveTo(0, 0); ctx.lineTo(0, hr);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(240,242,245,.92)';
+    ctx.beginPath(); ctx.arc(0, 0, hr * 0.24, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  /* ---------- ミラー（簡易後方表示） ---------- */
+  function drawMirror() {
+    if (cameraMode === 2) return;
+    var mw = clamp(W * 0.24, 130, 230), mh = mw * 0.30;
+    var mx = W / 2 - mw / 2, my = Math.max(58, H * 0.085);
+    ctx.save();
+    roundRect(mx, my, mw, mh, 12); ctx.clip();
+    var g = ctx.createLinearGradient(0, my, 0, my + mh);
+    g.addColorStop(0, PALETTES[night].sky[0]); g.addColorStop(0.55, PALETTES[night].sky[1]);
+    g.addColorStop(0.56, PALETTES[night].grass[0]); g.addColorStop(1, PALETTES[night].grass[1]);
+    ctx.fillStyle = g; ctx.fillRect(mx, my, mw, mh);
+    /* 後方の道路 */
+    ctx.fillStyle = PALETTES[night].road[0];
+    ctx.beginPath();
+    ctx.moveTo(mx + mw * 0.44, my + mh * 0.55);
+    ctx.lineTo(mx + mw * 0.56, my + mh * 0.55);
+    ctx.lineTo(mx + mw * 0.92, my + mh);
+    ctx.lineTo(mx + mw * 0.08, my + mh);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(mx + mw * 0.5, my + mh * 0.57); ctx.lineTo(mx + mw * 0.5, my + mh); ctx.stroke();
+    /* 後続車 */
+    sim.cars.forEach(function (car) {
+      var dz = sim.position - car.z;
+      if (dz < 0) dz += sim.trackLength;
+      if (dz > SEG_LEN * 26) return;
+      var f = 1 - dz / (SEG_LEN * 26);
+      var cw = mw * (0.05 + f * 0.20), ch = cw * 0.58;
+      var cxp = mx + mw / 2 + (car.offset - sim.playerX) * mw * (0.10 + f * 0.30);
+      var by = my + mh * (0.60 + f * 0.38);
+      ctx.fillStyle = car.color;
+      roundRect(cxp - cw / 2, by - ch, cw, ch, 3); ctx.fill();
+      ctx.fillStyle = '#a9c8dd';
+      ctx.fillRect(cxp - cw * 0.32, by - ch * 0.92, cw * 0.64, ch * 0.36);
+      ctx.fillStyle = '#fff6c9';
+      ctx.beginPath(); ctx.arc(cxp - cw * 0.32, by - ch * 0.28, Math.max(1.2, cw * 0.07), 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(cxp + cw * 0.32, by - ch * 0.28, Math.max(1.2, cw * 0.07), 0, 7); ctx.fill();
+    });
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(20,24,30,.9)'; ctx.lineWidth = 4;
+    roundRect(mx, my, mw, mh, 12); ctx.stroke();
+  }
+  /* ---------- ミニマップ ---------- */
+  var mapPoints = null;
+  function buildMapPoints() {
+    mapPoints = [];
+    var heading = -Math.PI / 2, px = 0, py = 0;
+    sim.segments.forEach(function (seg) {
+      mapPoints.push({ x: px, y: py });
+      heading += seg.curve * 0.0105;
+      px += Math.cos(heading); py += Math.sin(heading);
+    });
+    var xs = mapPoints.map(function (p) { return p.x; }), ys = mapPoints.map(function (p) { return p.y; });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    mapPoints.forEach(function (p) {
+      p.nx = (p.x - minX) / Math.max(1, maxX - minX);
+      p.ny = (p.y - minY) / Math.max(1, maxY - minY);
+    });
+  }
+  function drawMinimap() {
+    var mm = $('minimap'), mctx = mm.getContext('2d');
+    var mw = mm.width, mh = mm.height, pad = 22;
+    if (!mapPoints) buildMapPoints();
+    mctx.clearRect(0, 0, mw, mh);
+    mctx.strokeStyle = 'rgba(255,255,255,.85)'; mctx.lineWidth = 7; mctx.lineJoin = 'round';
+    mctx.beginPath();
+    mapPoints.forEach(function (p, i) {
+      var px = pad + p.nx * (mw - pad * 2), py = pad + p.ny * (mh - pad * 2);
+      i === 0 ? mctx.moveTo(px, py) : mctx.lineTo(px, py);
+    });
+    mctx.closePath(); mctx.stroke();
+    mctx.strokeStyle = '#5a5e63'; mctx.lineWidth = 4; mctx.stroke();
+    /* 信号・一時停止・ゴール */
+    function dot(segIdx, color, r) {
+      var p = mapPoints[segIdx % mapPoints.length];
+      mctx.fillStyle = color;
+      mctx.beginPath();
+      mctx.arc(pad + p.nx * (mw - pad * 2), pad + p.ny * (mh - pad * 2), r, 0, 7);
+      mctx.fill();
+    }
+    sim.lights.forEach(function (l) { dot(l.seg, '#2ee66b', 5); });
+    dot(sim.stopSeg, '#ff5040', 6);
+    dot(sim.segments.length - 7, '#ffd34d', 7);
+    /* 自車 */
+    var idx = sim.playerSegment().index;
+    var p = mapPoints[idx], pn = mapPoints[(idx + 4) % mapPoints.length];
+    var px = pad + p.nx * (mw - pad * 2), py = pad + p.ny * (mh - pad * 2);
+    var ang = Math.atan2(pn.ny - p.ny, pn.nx - p.nx);
+    mctx.save(); mctx.translate(px, py); mctx.rotate(ang);
+    mctx.fillStyle = '#d64541';
+    mctx.beginPath();
+    mctx.moveTo(11, 0); mctx.lineTo(-8, -7); mctx.lineTo(-8, 7);
+    mctx.closePath(); mctx.fill();
+    mctx.restore();
+  }
+  /* 初期描画（メニュー背景） */
+  sim = new DriveSim('course');
+  render();
+})();
+</script>
+</body>
+</html>
