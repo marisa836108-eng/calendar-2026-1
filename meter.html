@@ -106,7 +106,7 @@ input[type=range]{width:100%;accent-color:var(--blue);height:34px}
         <button data-mode="ECO">ECO</button><button data-mode="NORMAL" class="on">NORMAL</button><button data-mode="SPORT" class="sport">SPORT</button>
       </div>
       <div class="row" style="margin-top:10px">
-        <button id="evBtn">EV MODE</button><button id="lightBtn">ライト OFF</button><button id="muteBtn">音 ON</button>
+        <button id="evBtn">EV MODE OFF</button><button id="lightBtn">ライト OFF</button><button id="muteBtn">音 ON</button>
       </div>
       <h2 style="margin-top:16px">シフトポジション</h2>
       <div class="gears" id="gearBox">
@@ -183,7 +183,13 @@ const MeterLogic = (() => {
       const fadeOut=clamp((25-s.speed)/3,0,1);
       approachGain=0.034*Math.min(fadeIn,fadeOut);
     }
-    return {motorFreq,motorGain,approachOn:on,approachFreq,approachGain};
+    // Engine: 4-cylinder firing-frequency based fundamental plus harmonics
+    // in the UI layer. The old ~70Hz-only tone was inaudible on small
+    // speakers, so the gain is now well above the motor whine.
+    const engineFreq=clamp(28+s.rpm/28,28,240);
+    const engineGain=(s.power==='ready'&&s.engineOn)
+      ? 0.13+s.accel*0.10+(s.rpm/5600)*0.09 : 0;
+    return {motorFreq,motorGain,approachOn:on,approachFreq,approachGain,engineFreq,engineGain};
   }
   function step(s,input,dt){
     dt=clamp(dt||0,0,0.1);
@@ -213,29 +219,36 @@ const MeterLogic = (() => {
     const modeGain=s.mode==='ECO'?0.72:(s.mode==='SPORT'?1.22:1);
     // Engine start thresholds: a firm press always starts the engine.
     // NORMAL 38% / ECO 50% / SPORT 10% accelerator, or speed above the EV
-    // limit (35km/h, 45km/h in EV MODE), or low SOC. Even in EV MODE a
+    // limit (35km/h, 60km/h in EV MODE), or low SOC. Even in EV MODE a
     // strong press (>55%) starts the engine, like the real car.
     const accelThreshold=s.evRequested?0.55:(s.mode==='ECO'?0.50:(s.mode==='SPORT'?0.10:0.38));
-    const speedThreshold=s.evRequested?45:(s.mode==='SPORT'?25:35);
-    const needEngine=(movingGear && (
+    const speedThreshold=s.evRequested?60:(s.mode==='SPORT'?25:35);
+    // EV MODE request: while conditions allow (enough SOC, not too fast,
+    // not a strong press) the engine must stop and stay stopped.
+    const evAllowed=s.evRequested && s.soc>=38 && s.speed<=60 && s.accel<=0.55;
+    const needEngine=!evAllowed && ((movingGear && (
       s.accel>accelThreshold ||
       s.speed>speedThreshold ||
       s.soc<38 ||
-      (s.soc<45 && s.accel>0.20)
-    )) || (!movingGear && s.soc<38); // parked generation
+      (!s.evRequested && s.soc<45 && s.accel>0.20)
+    )) || (!movingGear && s.soc<38)); // parked generation
     // Hysteresis: minimum run time and a restart cooldown (overridden by a
     // strong press or very low SOC) so it does not flap on/off.
     s.engineEvent=null;
     if(s.engineOn)s.engineRunT+=dt; else s.engineOffT+=dt;
-    if(!s.engineOn && needEngine && (s.engineOffT>2 || s.accel>0.65 || s.soc<32)){
+    if(!s.engineOn && needEngine && (s.engineOffT>2 || s.accel>0.65 || s.soc<32 || (s.evRequested&&s.accel>0.55))){
       s.engineOn=true;s.engineRunT=0;s.engineStarts++;s.engineEvent='start';
+    }else if(s.engineOn && evAllowed){
+      // Pressing EV MODE stops the engine right away when conditions allow,
+      // overriding the minimum-run hysteresis.
+      s.engineOn=false;s.engineOffT=0;s.engineEvent='stop';
     }else if(s.engineOn && s.engineRunT>5){
       const stopOk=(!movingGear && s.soc>48) ||
         (s.accel<0.16 && s.speed<26 && s.soc>46) ||
         (s.brake>0.30 && s.speed<18 && s.soc>44);
       if(stopOk){s.engineOn=false;s.engineOffT=0;s.engineEvent='stop';}
     }
-    s.evActive=movingGear && !s.engineOn && (s.speed>0.4||s.accel>0.02) && s.brake<0.4;
+    s.evActive=movingGear && !s.engineOn && (s.speed>0.4||s.accel>0.02||s.evRequested) && s.brake<0.4;
 
     let accelKmh=0;
     if(movingGear && s.brake<0.92){
@@ -313,17 +326,28 @@ try{savedOdo=parseFloat(localStorage.getItem('ct200h-meter-odo'));}catch(e){}
 const S=MeterLogic.createState(isFinite(savedOdo)?savedOdo:26100);
 const input={accel:0,brake:0};
 const src={sliderA:0,sliderB:0,holdA:false,holdB:false,keyA:0,keyB:0};
-let audio=null,master=null,engineOsc=null,engineGain=null,motorOsc=null,motorOsc2=null,motorFilter=null,motorGain=null,approachOsc=null,approachOsc2=null,approachGain=null,lastBlink=0,blinkOn=false,lastSave=0;
+let audio=null,master=null,engineOsc=null,engineOsc2=null,engineOsc3=null,engineFilter=null,engineGain=null,motorOsc=null,motorOsc2=null,motorFilter=null,motorGain=null,approachOsc=null,approachOsc2=null,approachGain=null,lastBlink=0,blinkOn=false,lastSave=0;
 
 function ensureAudio(){
-  if(audio||S.muted)return;
+  if(S.muted)return;
+  if(audio){if(audio.state==='suspended')audio.resume();return;}
   try{
     audio=new (window.AudioContext||window.webkitAudioContext)();
     master=audio.createGain();master.gain.value=0.5;master.connect(audio.destination);
-    engineOsc=audio.createOscillator();engineOsc.type='sawtooth';engineOsc.frequency.value=55;
-    const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=420;
+    // Engine voice: fundamental + 2nd/3rd harmonics so it is clearly
+    // audible on phone/tablet speakers, through a tracking lowpass.
+    engineOsc=audio.createOscillator();engineOsc.type='sawtooth';engineOsc.frequency.value=65;
+    engineOsc2=audio.createOscillator();engineOsc2.type='square';engineOsc2.frequency.value=130;
+    engineOsc3=audio.createOscillator();engineOsc3.type='sawtooth';engineOsc3.frequency.value=195;
+    const e2g=audio.createGain();e2g.gain.value=0.55;
+    const e3g=audio.createGain();e3g.gain.value=0.30;
+    engineFilter=audio.createBiquadFilter();engineFilter.type='lowpass';engineFilter.frequency.value=900;engineFilter.Q.value=1.1;
     engineGain=audio.createGain();engineGain.gain.value=0;
-    engineOsc.connect(f);f.connect(engineGain);engineGain.connect(master);engineOsc.start();
+    engineOsc.connect(engineFilter);
+    engineOsc2.connect(e2g);e2g.connect(engineFilter);
+    engineOsc3.connect(e3g);e3g.connect(engineFilter);
+    engineFilter.connect(engineGain);engineGain.connect(master);
+    engineOsc.start();engineOsc2.start();engineOsc3.start();
     // Motor whine: sine fundamental + soft octave through a tracking lowpass.
     motorOsc=audio.createOscillator();motorOsc.type='sine';motorOsc.frequency.value=220;
     motorOsc2=audio.createOscillator();motorOsc2.type='triangle';motorOsc2.frequency.value=440;
@@ -416,6 +440,7 @@ function syncButtons(){
   document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('on',b.dataset.gear===S.gear));
   $('powerBtn').classList.toggle('ready',S.ready);
   $('evBtn').classList.toggle('on',S.evRequested);
+  $('evBtn').textContent='EV MODE '+(S.evRequested?'ON':'OFF');
   $('leftBtn').classList.toggle('on',S.left&&!S.hazard);
   $('rightBtn').classList.toggle('on',S.right&&!S.hazard);
   $('hazardBtn').classList.toggle('on',S.hazard);
@@ -664,11 +689,14 @@ function frame(now){
   const blinkPhase=Math.floor(now/420)%2===0;
   if(blinkPhase!==lastBlinkState){lastBlinkState=blinkPhase;blinkOn=blinkPhase;if(S.ready&&(S.hazard||S.left||S.right)&&blinkOn)clickSound();}
   if(engineGain){
-    const target=(!S.muted&&S.engineOn)?0.018+S.rpm/5600*0.055+engineFlare*0.03:0;
-    // fade in briskly on start, out gently on stop (motor/quiet takes over)
-    engineGain.gain.setTargetAtTime(target,audio.currentTime,S.engineOn?0.07:0.30);
-    engineOsc.frequency.setTargetAtTime(42+S.rpm/60*0.55,audio.currentTime,0.08);
     const sp=MeterLogic.soundParams(S),t=audio.currentTime;
+    const target=S.muted?0:sp.engineGain+engineFlare*0.05;
+    // fade in briskly on start, out gently on stop (motor/quiet takes over)
+    engineGain.gain.setTargetAtTime(target,t,S.engineOn?0.07:0.30);
+    engineOsc.frequency.setTargetAtTime(sp.engineFreq,t,0.08);
+    engineOsc2.frequency.setTargetAtTime(sp.engineFreq*2,t,0.08);
+    engineOsc3.frequency.setTargetAtTime(sp.engineFreq*3,t,0.08);
+    engineFilter.frequency.setTargetAtTime(Math.min(3200,500+S.rpm*0.35+S.accel*900),t,0.08);
     motorOsc.frequency.setTargetAtTime(sp.motorFreq,t,0.06);
     motorOsc2.frequency.setTargetAtTime(sp.motorFreq*2,t,0.06);
     motorFilter.frequency.setTargetAtTime(Math.min(4200,700+sp.motorFreq*1.7+S.accel*500),t,0.08);
