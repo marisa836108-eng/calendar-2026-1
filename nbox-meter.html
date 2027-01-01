@@ -133,7 +133,7 @@ input[type=range]{width:100%;accent-color:var(--green)}
       </div>
     </div>
   </section>
-  <p class="note">エンジンスタートを押すとセルモーター音→3気筒エンジン始動。Dレンジでブレーキを踏んで停車するとアイドリングストップし、ブレーキを離すと再始動します。エコ運転中はメーターリングが緑に光ります。キーボード: ↑/W アクセル、↓/S ブレーキ、←→ ウィンカー、H ホーン。</p>
+  <p class="note">エンジンスタートを押すとセルモーター音→3気筒エンジン始動。Dレンジでブレーキを踏んで停車するとアイドリングストップし、ブレーキを緩め始めると再始動します。エコ運転中はメーターリングが緑に光ります。キーボード: ↑/W アクセル、↓/S ブレーキ、←→ ウィンカー、H ホーン。</p>
 </main>
 
 <script>
@@ -143,7 +143,8 @@ var S={
   power:'off',            // off | cranking | running | idlestop
   crankT:0, crankDur:0.9, sweepT:0, lampT:0,
   speed:0,                // km/h（後退は負）
-  rpm:0, accel:0, brake:0, accelHold:false, brakeHold:false,
+  rpm:0, accel:0, brake:0, brakePedal:0, idleStopBrakePeak:0, idleStopRearm:0,
+  accelHold:false, brakeHold:false,
   shift:'P', econ:false, idleStopOff:false, park:false,
   fuel:0.72, odo:263900.0, trip:0, avgFuel:18.3, temp:18,
   eco:0,                  // 0..1 エコ度（リング色）
@@ -270,7 +271,16 @@ function stopEngine(){
 function step(dt){
   S.time+=dt;
   var accel=S.accelHold?1:parseFloat(accelRange.value)/100;
-  var brake=S.brakeHold?1:parseFloat(brakeRange.value)/100;
+  var brakeTarget=S.brakeHold?1:parseFloat(brakeRange.value)/100;
+  // 踏み込みは即時、緩める方向はペダルが戻る速さで追従させる。
+  // 長押しを離した瞬間にも「緩み始める」過程が生まれ、完全に戻る前に
+  // アイドリングストップから再始動できる。スライダーを一気に下げた場合も同様。
+  if(brakeTarget>=S.brakePedal){
+    S.brakePedal=brakeTarget;
+  }else{
+    S.brakePedal=Math.max(brakeTarget,S.brakePedal-dt*2.8);
+  }
+  var brake=S.brakePedal;
   if(S.econ)accel=Math.pow(accel,1.45);           // ECON: 穏やかなスロットル
   S.accel=accel;S.brake=brake;
 
@@ -285,13 +295,27 @@ function step(dt){
   }
 
   var moving=Math.abs(S.speed)>0.6;
+  // 緩めて再始動した後は、そのままの踏力では再び止まらない。
+  // 一度しっかり緩めるか、再始動時より10ポイント以上踏み直したら再び入れる。
+  if(S.idleStopRearm>0&&brake<0.25)S.idleStopRearm=0;
   // アイドリングストップ判定
-  if(S.power==='running'&&!S.idleStopOff&&!moving&&brake>0.25&&
+  if(S.power==='running'&&!S.idleStopOff&&!moving&&brake>0.25&&accel<0.06&&
+     brake>=S.idleStopRearm&&
      (S.shift==='D'||S.shift==='S'||S.shift==='L')&&S.fuel>0.02){
     S.power='idlestop';
-  }
-  if(S.power==='idlestop'&&(brake<0.08||accel>0.06||S.shift==='P'||S.shift==='R'||S.idleStopOff)){
-    startEngine(true);
+    S.idleStopBrakePeak=brake;
+    S.idleStopRearm=0;
+  }else if(S.power==='idlestop'){
+    // 停止中にさらに踏み込んだ分もピークとして覚え、そこから緩み始めたら再始動。
+    // 閾値はピークの82%（100%踏み込みなら82%まで緩んだ時点）。
+    // 完全に離す（0%）まで待たない。
+    S.idleStopBrakePeak=Math.max(S.idleStopBrakePeak,brake);
+    var brakeEasing=brake<=S.idleStopBrakePeak*0.82;
+    if(brakeEasing||accel>0.06||S.shift==='P'||S.shift==='R'||S.idleStopOff){
+      if(brakeEasing)S.idleStopRearm=brake+0.10;
+      S.idleStopBrakePeak=0;
+      startEngine(true);
+    }
   }
 
   // 目標回転数（CVT: 回転が先に上がり速度が追いつく）
@@ -633,7 +657,7 @@ window.addEventListener('keyup',function(e){
 var lastBlink=false;
 function refreshUI(){
   accelVal.textContent=accelRange.value+'%';
-  brakeVal.textContent=brakeRange.value+'%';
+  brakeVal.textContent=Math.round(S.brake*100)+'%';
   $('startBtn').classList.toggle('running',S.power==='running'||S.power==='idlestop');
   var st={off:'OFF',cranking:'始動中',running:'エンジン始動',idlestop:'アイドリングストップ'}[S.power];
   $('roState').textContent=st;
