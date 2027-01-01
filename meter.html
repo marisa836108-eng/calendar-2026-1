@@ -559,9 +559,15 @@ function draw(){
       
     });
     for(let i=-4;i<=4;i++){const d=i*30,[x1,y1]=polar(leftX,cy,leftR-42,d),[x2,y2]=polar(leftX,cy,leftR-20,d);ctx.strokeStyle=mut;ctx.lineWidth=i===0?3:2;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
-    const val=S.sweep>0?S.sweep:MeterLogic.clamp(S.powerFlow,-1,1);
-    needle(leftX,cy,leftR-42,-125+(val+1)/2*220,on?'#ffffff':'#556273',5);
-    text('POWER',leftX,cy-leftR*.58,13,on?'#fff':mut,'center',800);text('CHARGE',leftX,cy+leftR*.50,12,on?'#7fd4ff':mut,'center',800);
+    // Needle rest position is the ECO/CHG boundary (-60deg, powerFlow=0).
+    // Regen (val<0) swings into CHG (-125deg), demand (val>0) through ECO to PWR (95deg).
+    const val=S.sweep>0?(S.sweep*2-1):MeterLogic.clamp(S.powerFlow,-1,1);
+    const hAngle=val<0?-60+val*65:-60+val*155;
+    needle(leftX,cy,leftR-42,hAngle,on?'#ffffff':'#556273',5);
+    text('POWER',leftX,cy-leftR*.58,15,on?'#fff':mut,'center',800);
+    text('CHARGE',leftX,cy+leftR*.46,15,on?'#aee6ff':mut,'center',800);
+    const [ecoX,ecoY]=polar(leftX,cy,leftR-54,-38);text('ECO',ecoX,ecoY,12,on?'#7fd4ff':mut,'center',800);
+    const [chgX,chgY]=polar(leftX,cy,leftR-54,-95);text('CHG',chgX,chgY,13,on?'#aee6ff':mut,'center',800);
   }else{
     for(let i=0;i<=6;i++){
       const d=-120+i*40,[x1,y1]=polar(leftX,cy,leftR-40,d),[x2,y2]=polar(leftX,cy,leftR-18,d);
@@ -585,7 +591,7 @@ function draw(){
     const [x1,y1]=polar(centerX,cy,centerR-(major?42:34),d),[x2,y2]=polar(centerX,cy,centerR-17,d);
     ctx.strokeStyle=on?(v>=100?'#ffd7d4':ink):mut;ctx.lineWidth=major?4:2;
     ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-    if(major){const [tx,ty]=polar(centerX,cy,centerR-72,d);text(String(v),tx,ty,v>=100?20:(v===0?25:23),ink);}
+    if(major){const [tx,ty]=polar(centerX,cy,centerR-57,d);text(String(v),tx,ty,v>=100?20:(v===0?25:23),ink);}
   }
   text('km/h',centerX,cy-centerR*.30,16,mut);
   const speedVal=S.sweep>0?S.sweep*220:S.speed;
