@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ドラレコもどき</title>
+<style>
+  :root{color-scheme:dark;--bg:#0d1117;--panel:#161c24;--ink:#e8eef4;--mut:#93a3b3;--acc:#4cc2ff;--red:#ff4d4d;--line:#2a3442}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:10px 14px}
+  header a{color:var(--acc);text-decoration:none;font-size:14px}
+  header h1{font-size:17px;margin:0}
+  main{max-width:1100px;margin:0 auto;padding:0 12px 24px}
+  .screen{position:relative;background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000}
+  .banner{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.65);color:#ffd97a;
+    font-size:12px;padding:4px 8px;border-radius:6px;display:none}
+  .eventflash{position:absolute;inset:0;border:4px solid var(--red);border-radius:10px;pointer-events:none;opacity:0;transition:opacity .15s}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+    padding:10px 16px;font-size:15px;cursor:pointer}
+  button:active{transform:translateY(1px)}
+  button.rec{background:#3a1414;border-color:#7a2b2b}
+  button.rec.on{background:#7a1f1f;border-color:var(--red)}
+  button:disabled{opacity:.45;cursor:default}
+  .status{font-size:13px;color:var(--mut);min-height:1.4em}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px}
+  .panel h2{font-size:14px;margin:0 0 10px;color:var(--mut)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px}
+  label{font-size:13px;color:var(--mut);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  select,input[type=range]{accent-color:var(--acc)}
+  select{background:#0d1117;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+  .note{font-size:12px;color:var(--mut);line-height:1.7;margin-top:12px}
+  @media (max-width:640px){button{padding:10px 12px;font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">← アプリ一覧</a>
+  <h1>ドラレコもどき</h1>
+</header>
+<main>
+  <div class="screen">
+    <canvas id="view" width="1280" height="720"></canvas>
+    <div class="banner" id="testBanner">テスト映像（カメラ未使用）</div>
+    <div class="eventflash" id="eventFlash"></div>
+  </div>
+
+  <div class="controls">
+    <button id="btnCam">カメラ開始</button>
+    <button id="btnFlip" disabled>前後カメラ切替</button>
+    <button id="btnRec" class="rec">● 録画開始</button>
+    <button id="btnSave" disabled>直近セグメントを保存</button>
+    <button id="btnMotion">Gセンサー許可</button>
+    <button id="btnShock">衝撃テスト</button>
+  </div>
+  <div class="status" id="status">カメラ未開始。テスト映像を表示中です。</div>
+
+  <section class="panel">
+    <h2>設定</h2>
+    <div class="grid">
+      <label>セグメント長
+        <select id="setSeg">
+          <option value="60">1分</option>
+          <option value="180">3分</option>
+          <option value="300">5分</option>
+        </select>
+      </label>
+      <label>画質
+        <select id="setQuality">
+          <option value="640x360">640×360（軽い）</option>
+          <option value="1280x720">1280×720</option>
+          <option value="1920x1080">1920×1080</option>
+        </select>
+      </label>
+      <label>衝撃感度 <span id="sensVal"></span>
+        <input type="range" id="setSens" min="1" max="10" step="1">
+      </label>
+      <label>音声なし録画（ミュート）
+        <input type="checkbox" id="setMute">
+      </label>
+      <label>音声案内（録画開始します）
+        <input type="checkbox" id="setVoice">
+      </label>
+      <label>GPS速度・方位
+        <input type="checkbox" id="setGps">
+      </label>
+    </div>
+    <p class="note">
+      映像・音声・位置情報はこの端末の中だけで処理され、どこにも送信されません。録画ファイルは「直近セグメントを保存」で端末にダウンロード保存されます。<br>
+      ループ録画風にセグメント分割し、直近の完了セグメント＋録画中分だけを保持します（古いものは自動で破棄）。衝撃を検知するとイベントとしてマークし、保存ファイル名に <code>EVENT</code> が付きます。<br>
+      カメラ・マイク・位置情報・モーションセンサーはブラウザの許可が必要です。許可しない場合はテスト映像で動作します。
+    </p>
+  </section>
+</main>
+
+<video id="cam" playsinline muted style="display:none"></video>
+
+<script>
+'use strict';
+/* ---------- pure logic (Node検証用に公開) ---------- */
+var DashcamLogic = (function () {
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function formatDateTime(d) {
+    var w = '日月火水木金土'[d.getDay()];
+    return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) +
+      '(' + w + ') ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  // 感度1(鈍い)〜10(敏感) → 閾値G。感度5で0.50G、感度10でも0.08Gが下限
+  function thresholdG(sens) { return Math.max(0.08, 0.95 - sens * 0.09); }
+  // 重力込み加速度(m/s^2)から衝撃Gを算出。静止時はほぼ0
+  function shockG(ax, ay, az) {
+    var mag = Math.sqrt(ax * ax + ay * ay + az * az);
+    return Math.abs(mag - 9.80665) / 9.80665;
+  }
+  function isImpact(g, sens) { return g >= thresholdG(sens); }
+  function speedKmh(ms) { return (ms == null || isNaN(ms)) ? null : ms * 3.6; }
+  function headingLabel(deg) {
+    if (deg == null || isNaN(deg)) return '--';
+    var dirs = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
+    return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  }
+  // セグメントを切り替えるべきか
+  function shouldRoll(startedAt, now, segSec) { return now - startedAt >= segSec * 1000; }
+  return { formatDateTime: formatDateTime, thresholdG: thresholdG, shockG: shockG,
+           isImpact: isImpact, speedKmh: speedKmh, headingLabel: headingLabel,
+           shouldRoll: shouldRoll };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = DashcamLogic;
+
+/* ---------- app ---------- */
+(function () {
+  if (typeof document === 'undefined') return;
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('view'), ctx = canvas.getContext('2d'), video = $('cam');
+  var statusEl = $('status');
+
+  var settings = { seg: 180, quality: '1280x720', sens: 5, mute: false, voice: true, gps: true };
+  try {
+    var saved = JSON.parse(localStorage.getItem('dashcamModoki') || '{}');
+    for (var k in settings) if (k in saved) settings[k] = saved[k];
+  } catch (e) {}
+  function saveSettings() {
+    try { localStorage.setItem('dashcamModoki', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  var stream = null, facing = 'environment', usingCamera = false;
+  var recorder = null, recording = false, segStartedAt = 0, segChunks = [];
+  var lastSegment = null; // {blob, event, startedAt}
+  var segEvent = false, eventUntil = 0, lastImpactAt = 0;
+  var gps = { speed: null, heading: null }, gpsWatch = null;
+  var gNow = 0, gPeak = 0;
+  var fps = 0, frames = 0, fpsAt = performance.now();
+  var audioCtx = null;
+
+  function setStatus(s) { statusEl.textContent = s; }
+  function beep(freq, dur) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = freq || 1568;
+      g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (dur || 0.15));
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + (dur || 0.15));
+    } catch (e) {}
+  }
+  function speak(text) {
+    if (!settings.voice || !('speechSynthesis' in window)) return;
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP'; u.rate = 1.05;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  /* ----- camera ----- */
+  function applyQuality() {
+    var p = settings.quality.split('x');
+    canvas.width = +p[0]; canvas.height = +p[1];
+  }
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('この環境ではカメラが使えません。テスト映像で動作します。');
+      return;
+    }
+    stopStream();
+    var p = settings.quality.split('x');
+    var constraints = {
+      video: { facingMode: facing, width: { ideal: +p[0] }, height: { ideal: +p[1] } },
+      audio: !settings.mute
+    };
+    navigator.mediaDevices.getUserMedia(constraints).then(function (s) {
+      stream = s; usingCamera = true;
+      video.srcObject = s;
+      video.play();
+      $('testBanner').style.display = 'none';
+      $('btnFlip').disabled = false;
+      $('btnCam').textContent = 'カメラ停止';
+      setStatus('カメラ映像を表示中（' + (facing === 'environment' ? '背面' : '前面') + '）。');
+    }).catch(function (err) {
+      usingCamera = false;
+      $('testBanner').style.display = 'block';
+      setStatus('カメラを使えませんでした（' + err.name + '）。テスト映像で動作します。');
+    });
+  }
+  function stopStream() {
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    video.srcObject = null; usingCamera = false;
+  }
+
+  /* ----- GPS ----- */
+  function updateGps() {
+    if (gpsWatch != null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+    gps = { speed: null, heading: null };
+    if (!settings.gps || !('geolocation' in navigator)) return;
+    gpsWatch = navigator.geolocation.watchPosition(function (pos) {
+      gps.speed = DashcamLogic.speedKmh(pos.coords.speed);
+      gps.heading = pos.coords.heading;
+    }, function () { gps = { speed: null, heading: null }; },
+    { enableHighAccuracy: true, maximumAge: 1000 });
+  }
+
+  /* ----- G sensor / impact ----- */
+  function onMotion(e) {
+    var a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    gNow = DashcamLogic.shockG(a.x, a.y, a.z);
+    if (gNow > gPeak) gPeak = gNow;
+    maybeImpact(gNow);
+  }
+  function maybeImpact(g) {
+    var now = Date.now();
+    if (DashcamLogic.isImpact(g, settings.sens) && now - lastImpactAt > 3000) {
+      lastImpactAt = now;
+      segEvent = true;
+      eventUntil = now + 2500;
+      beep(2093, 0.12); setTimeout(function () { beep(2093, 0.12); }, 180);
+      var f = $('eventFlash');
+      f.style.opacity = '1';
+      setTimeout(function () { f.style.opacity = '0'; }, 600);
+      setStatus('衝撃を検知しました（' + g.toFixed(2) + 'G）。イベントとしてマークします。');
+    }
+  }
+  function enableMotion() {
+    if (typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().then(function (r) {
+        if (r === 'granted') {
+          window.addEventListener('devicemotion', onMotion);
+          setStatus('Gセンサーを有効にしました。');
+        } else setStatus('Gセンサーの許可が得られませんでした。');
+      }).catch(function () { setStatus('Gセンサーの許可に失敗しました。'); });
+    } else if ('DeviceMotionEvent' in window) {
+      window.addEventListener('devicemotion', onMotion);
+      setStatus('Gセンサーを有効にしました（センサー非搭載の場合は0.00Gのままです）。');
+    } else {
+      setStatus('この端末ではGセンサーが使えません。');
+    }
+  }
+
+  /* ----- recording / segments ----- */
+  function pickMime() {
+    var cands = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus',
+                 'video/webm', 'video/mp4'];
+    if (typeof MediaRecorder === 'undefined') return null;
+    for (var i = 0; i < cands.length; i++)
+      if (MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+    return '';
+  }
+  function startSegment() {
+    var mime = pickMime();
+    if (mime === null) { setStatus('この環境では録画（MediaRecorder）が使えません。'); return false; }
+    var tracks = canvas.captureStream(30).getVideoTracks();
+    var out = new MediaStream(tracks);
+    if (!settings.mute && stream) {
+      stream.getAudioTracks().forEach(function (t) { out.addTrack(t); });
+    }
+    segChunks = []; segEvent = false; segStartedAt = Date.now();
+    recorder = new MediaRecorder(out, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined);
+    recorder.ondataavailable = function (e) { if (e.data && e.data.size) segChunks.push(e.data); };
+    recorder.onstop = function () {
+      var blob = new Blob(segChunks, { type: recorder.mimeType || 'video/webm' });
+      lastSegment = { blob: blob, event: segEvent, startedAt: segStartedAt };
+      $('btnSave').disabled = false;
+      if (recording) startSegment(); // ループ継続（次セグメント）
+    };
+    recorder.start(1000);
+    return true;
+  }
+  function startRecording() {
+    if (!startSegment()) return;
+    recording = true;
+    $('btnRec').textContent = '■ 録画停止';
+    $('btnRec').classList.add('on');
+    beep(1568, 0.15);
+    speak('録画を開始します');
+    setStatus('録画中。' + (settings.seg / 60) + '分ごとにセグメントを切り替えます。');
+  }
+  function stopRecording() {
+    recording = false;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    $('btnRec').textContent = '● 録画開始';
+    $('btnRec').classList.remove('on');
+    beep(1047, 0.15);
+    setStatus('録画を停止しました。「直近セグメントを保存」で書き出せます。');
+  }
+  function saveSegment() {
+    if (!lastSegment) return;
+    var d = new Date(lastSegment.startedAt);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    var ext = (lastSegment.blob.type.indexOf('mp4') >= 0) ? 'mp4' : 'webm';
+    var name = 'dashcam_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' +
+      p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) +
+      (lastSegment.event ? '_EVENT' : '') + '.' + ext;
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(lastSegment.blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    setStatus('保存しました: ' + name + '（' + (lastSegment.blob.size / 1048576).toFixed(1) + 'MB）');
+  }
+
+  /* ----- drawing ----- */
+  function drawTestScene(w, h, t) {
+    var sky = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+    sky.addColorStop(0, '#7db8e8'); sky.addColorStop(1, '#cfe8f7');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h * 0.55);
+    ctx.fillStyle = '#5d8a4a'; ctx.fillRect(0, h * 0.55, w, h * 0.45);
+    // 道路（遠近）
+    var cx = w / 2, horizon = h * 0.55;
+    ctx.fillStyle = '#3c4148';
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.02, horizon); ctx.lineTo(cx + w * 0.02, horizon);
+    ctx.lineTo(cx + w * 0.42, h); ctx.lineTo(cx - w * 0.42, h);
+    ctx.closePath(); ctx.fill();
+    // 中央線（流れる）
+    ctx.fillStyle = '#f5f5f5';
+    for (var i = 0; i < 8; i++) {
+      var z = ((i / 8) + (t / 1400) % (1 / 8));
+      var y = horizon + Math.pow(z, 2.2) * (h - horizon);
+      var lh = 4 + Math.pow(z, 2.2) * h * 0.09;
+      var lw = 2 + z * w * 0.012;
+      ctx.fillRect(cx - lw / 2, y, lw, lh);
+    }
+    // 木・建物風
+    ctx.fillStyle = '#476b38';
+    for (var j = 0; j < 6; j++) {
+      var zz = ((j / 6) + (t / 2600) % (1 / 6));
+      var yy = horizon + Math.pow(zz, 2.2) * (h - horizon);
+      var s = 6 + Math.pow(zz, 2.2) * h * 0.16;
+      ctx.beginPath(); ctx.arc(cx - w * (0.06 + zz * 0.4), yy - s * 0.6, s * 0.5, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + w * (0.06 + zz * 0.4), yy - s * 0.6, s * 0.5, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.font = '600 ' + Math.round(h * 0.035) + 'px system-ui,sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('テスト映像', cx, h * 0.16);
+  }
+  function draw() {
+    var w = canvas.width, h = canvas.height, now = Date.now();
+    if (usingCamera && video.readyState >= 2 && video.videoWidth) {
+      var scale = Math.max(w / video.videoWidth, h / video.videoHeight);
+      var dw = video.videoWidth * scale, dh = video.videoHeight * scale;
+      ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    } else {
+      drawTestScene(w, h, now);
+    }
+    var fs = Math.max(15, Math.round(h * 0.032));
+    ctx.font = '600 ' + fs + 'px ui-monospace,Menlo,monospace';
+    ctx.textBaseline = 'top';
+    // 上部バー
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, w, fs * 1.9);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+    ctx.fillText(DashcamLogic.formatDateTime(new Date()), fs * 0.6, fs * 0.45);
+    ctx.textAlign = 'right';
+    ctx.fillText(w + '×' + h + ' ' + fps + 'fps', w - fs * 0.6, fs * 0.45);
+    // REC
+    if (recording) {
+      if (Math.floor(now / 600) % 2 === 0) {
+        ctx.fillStyle = '#ff4d4d';
+        ctx.beginPath(); ctx.arc(fs * 0.9, fs * 2.7, fs * 0.42, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+      var el = Math.floor((now - segStartedAt) / 1000);
+      ctx.fillText('REC ' + Math.floor(el / 60) + ':' + ('0' + (el % 60)).slice(-2),
+                   fs * 1.6, fs * 2.25);
+    }
+    // イベント表示
+    if (now < eventUntil) {
+      ctx.fillStyle = '#ff4d4d'; ctx.textAlign = 'center';
+      ctx.font = '700 ' + Math.round(fs * 1.3) + 'px system-ui,sans-serif';
+      ctx.fillText('⚠ 衝撃検知 イベント録画', w / 2, fs * 2.2);
+      ctx.font = '600 ' + fs + 'px ui-monospace,Menlo,monospace';
+    }
+    // 下部バー: 速度・方位・G
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, h - fs * 1.9, w, fs * 1.9);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+    var spd = (gps.speed == null) ? '--' : Math.round(gps.speed);
+    ctx.fillText(spd + ' km/h  ' + DashcamLogic.headingLabel(gps.heading), fs * 0.6, h - fs * 1.45);
+    ctx.textAlign = 'right';
+    ctx.fillText('G ' + gNow.toFixed(2) + ' (最大 ' + gPeak.toFixed(2) + ')',
+                 w - fs * 0.6, h - fs * 1.45);
+    // セグメント切り替え
+    if (recording && recorder && recorder.state === 'recording' &&
+        DashcamLogic.shouldRoll(segStartedAt, now, settings.seg)) {
+      recorder.stop(); // onstopで次セグメント開始
+    }
+    frames++;
+    if (now - fpsAt >= 1000) { fps = frames; frames = 0; fpsAt = now; }
+    requestAnimationFrame(draw);
+  }
+
+  /* ----- UI wiring ----- */
+  function syncSettingsUI() {
+    $('setSeg').value = String(settings.seg);
+    $('setQuality').value = settings.quality;
+    $('setSens').value = settings.sens;
+    $('sensVal').textContent = settings.sens + '（' + DashcamLogic.thresholdG(settings.sens).toFixed(2) + 'G）';
+    $('setMute').checked = settings.mute;
+    $('setVoice').checked = settings.voice;
+    $('setGps').checked = settings.gps;
+  }
+  $('setSeg').addEventListener('change', function () { settings.seg = +this.value; saveSettings(); });
+  $('setQuality').addEventListener('change', function () {
+    settings.quality = this.value; saveSettings(); applyQuality();
+    if (usingCamera) startCamera();
+  });
+  $('setSens').addEventListener('input', function () {
+    settings.sens = +this.value; saveSettings(); syncSettingsUI();
+  });
+  $('setMute').addEventListener('change', function () {
+    settings.mute = this.checked; saveSettings();
+    if (usingCamera) startCamera();
+  });
+  $('setVoice').addEventListener('change', function () { settings.voice = this.checked; saveSettings(); });
+  $('setGps').addEventListener('change', function () { settings.gps = this.checked; saveSettings(); updateGps(); });
+
+  $('btnCam').addEventListener('click', function () {
+    if (usingCamera) {
+      stopStream();
+      $('testBanner').style.display = 'block';
+      $('btnFlip').disabled = true;
+      this.textContent = 'カメラ開始';
+      setStatus('カメラを停止しました。テスト映像を表示中です。');
+    } else startCamera();
+  });
+  $('btnFlip').addEventListener('click', function () {
+    facing = (facing === 'environment') ? 'user' : 'environment';
+    startCamera();
+  });
+  $('btnRec').addEventListener('click', function () {
+    if (recording) stopRecording(); else startRecording();
+  });
+  $('btnSave').addEventListener('click', saveSegment);
+  $('btnMotion').addEventListener('click', enableMotion);
+  $('btnShock').addEventListener('click', function () {
+    gNow = DashcamLogic.thresholdG(settings.sens) + 0.3;
+    if (gNow > gPeak) gPeak = gNow;
+    maybeImpact(gNow);
+  });
+
+  applyQuality();
+  syncSettingsUI();
+  $('testBanner').style.display = 'block';
+  updateGps();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
