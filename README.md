@@ -32,6 +32,9 @@ GitHub Pagesのトップがアプリ選択メニューになっています。
 - **CT200h メーター再現**（`meter.html`）
   初代前期LEXUS CT200hのアナログ3眼メーター再現。起動音・針スイープ・READY、ECO/NORMAL青照明とSPORT赤照明＋タコメーター切替、EV走行・回生・バッテリー残量まで。
 
+- **N-BOX JF1 メーター再現**（`nbox-meter.html`）
+  初代N-BOX（JF1）の3眼メーター再現。エコリング色変化、アイドリングストップ、3気筒エンジン音、CVT挙動。
+
 ## Android版 APK
 
 `downloads/` にAPKを置いています。メニューページからもダウンロードできます。

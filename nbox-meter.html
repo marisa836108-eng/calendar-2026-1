@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>N-BOX メーター再現（JF1前期）</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0c0e;--panel:#14181c;--line:#2c333a;--ink:#eef2f5;--mut:#98a4ae;--green:#3ddc6e;--blue:#7fd0ff;--red:#ff453a;--amber:#ffb340}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:radial-gradient(120% 90% at 50% 0,#1c2229 0,var(--bg) 58%);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;min-height:100svh}
+a{color:#c4d8ea;text-decoration:none}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px 4px}
+header h1{font-size:17px;margin:0;letter-spacing:.04em}
+header small{color:var(--mut)}
+main{max-width:1180px;margin:0 auto;padding:6px 12px 18px}
+.cluster-wrap{display:grid;place-items:center;background:linear-gradient(180deg,#262d35,#07090b 20%,#0c0f12);border:1px solid #39424c;border-radius:36px 36px 26px 26px;padding:10px 12px 8px;box-shadow:0 24px 60px #000c,inset 0 1px 0 #ffffff22}
+canvas#cluster{display:block;width:100%;height:auto;max-width:100%;aspect-ratio:1280/592;border-radius:24px;background:#050607}
+.readout{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.readout div{background:#0b0f12;border:1px solid var(--line);border-radius:9px;padding:5px 4px;text-align:center}
+.readout small{display:block;color:var(--mut);font-size:10px}
+.readout strong{font-size:13px;font-weight:600}
+.controls{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:12px;margin-top:12px}
+.card{background:linear-gradient(180deg,#171d23,#0e1216);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 10px 28px #0007}
+.card h2{font-size:13px;color:var(--mut);margin:0 0 10px;letter-spacing:.12em}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{appearance:none;border:1px solid #3d4752;background:linear-gradient(180deg,#252e37,#151b21);color:var(--ink);border-radius:12px;padding:11px 13px;font-size:15px;font-weight:650;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+button:active,button.on{border-color:var(--green);box-shadow:0 0 0 2px #3ddc6e33,inset 0 0 18px #3ddc6e22}
+button:disabled{opacity:.38}
+.startbtn{width:94px;height:94px;border-radius:50%;border:3px solid #8b959e;background:radial-gradient(circle at 50% 34%,#3a434c,#12161a 70%);display:grid;place-items:center;text-align:center;line-height:1.15;box-shadow:0 10px 24px #000a,inset 0 1px 0 #fff3}
+.startbtn b{font-size:13px;color:#e8f2f8;letter-spacing:.06em}
+.startbtn span{font-size:9px;letter-spacing:.14em;color:#aeb9c2}
+.startbtn.running{border-color:var(--green)}
+.startbtn.running b{color:#8ff5ae;text-shadow:0 0 12px #3ddc6e}
+.pedal{flex:1;min-height:76px;font-size:17px}
+.pedal.accel{background:linear-gradient(180deg,#173d2c,#0e241b)}
+.pedal.brake{background:linear-gradient(180deg,#47201e,#281312)}
+label.slider{display:grid;grid-template-columns:58px 1fr 42px;gap:8px;align-items:center;color:var(--mut);font-size:13px;margin-top:10px}
+input[type=range]{width:100%;accent-color:var(--green)}
+.shift button{min-width:44px;font-size:17px}
+.note{color:var(--mut);font-size:13px;line-height:1.65;margin:12px 2px 0}
+@media (max-width:699px){
+  header{flex-wrap:wrap;gap:6px 10px;padding:8px 12px 2px}header h1{font-size:15px}
+  main{padding:4px 8px 14px}
+  .controls{grid-template-columns:1fr;gap:10px}
+  .readout{grid-template-columns:repeat(4,1fr);gap:5px}
+  .readout strong{font-size:12px}
+  button{padding:10px 9px;font-size:14px}.card{padding:10px}
+  .startbtn{width:82px;height:82px}
+}
+@media (min-width:700px) and (orientation:landscape){
+  body{height:100svh;overflow:hidden}
+  header{height:38px;padding:6px 14px 0}header h1{font-size:15px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 330px;grid-template-rows:auto auto;gap:8px 12px;height:calc(100svh - 38px);padding:4px 12px 10px}
+  .cluster-wrap{grid-column:1;grid-row:1;min-height:0}
+  canvas#cluster{width:100%;height:100%;object-fit:contain}
+  .readout{grid-column:1;grid-row:2;margin-top:0}
+  .readout div{padding:4px}.readout strong{font-size:12px}
+  .controls{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;gap:8px;margin-top:0;overflow-y:auto;min-height:0;padding-right:2px}
+  .card{padding:10px}
+  .startbtn{width:70px;height:70px;flex:none}.startbtn b{font-size:11px}
+  .pedal{min-height:54px;padding:8px 4px;font-size:15px}
+  button{padding:9px 10px;font-size:14px}
+  .note{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="./">← アプリ一覧</a>
+  <h1>N-BOX メーター再現</h1>
+  <small>初代 JF1前期・S07A 660cc 3気筒 NA / CVT</small>
+</header>
+<main>
+  <section class="cluster-wrap" aria-label="N-BOXメーター">
+    <canvas id="cluster" width="1280" height="592"></canvas>
+  </section>
+
+  <section class="readout" aria-live="polite">
+    <div><small>状態</small><strong id="roState">OFF</strong></div>
+    <div><small>速度</small><strong id="roSpeed">0 km/h</strong></div>
+    <div><small>回転数</small><strong id="roRpm">0 rpm</strong></div>
+    <div><small>エコ運転</small><strong id="roEco">—</strong></div>
+  </section>
+
+  <section class="controls">
+    <div class="card">
+      <h2>エンジン / 走行操作</h2>
+      <div class="row">
+        <button id="startBtn" class="startbtn" aria-label="エンジンスタートボタン"><span><b>ENGINE</b><br><b>START</b><br><span>STOP</span></span></button>
+        <button id="brakeBtn" class="pedal brake">ブレーキ<br><small>長押し</small></button>
+        <button id="accelBtn" class="pedal accel">アクセル<br><small>長押し</small></button>
+      </div>
+      <label class="slider">アクセル<input id="accelRange" type="range" min="0" max="100" value="0"><span id="accelVal">0%</span></label>
+      <label class="slider">ブレーキ<input id="brakeRange" type="range" min="0" max="100" value="0"><span id="brakeVal">0%</span></label>
+    </div>
+
+    <div class="card">
+      <h2>シフト / モード</h2>
+      <div class="row shift" id="shiftRow">
+        <button data-shift="P" class="on">P</button>
+        <button data-shift="R">R</button>
+        <button data-shift="N">N</button>
+        <button data-shift="D">D</button>
+        <button data-shift="S">S</button>
+        <button data-shift="L">L</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="econBtn">ECON</button>
+        <button id="idleOffBtn">アイドリングストップ OFF</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="parkBtn">パーキングブレーキ</button>
+        <button id="refuelBtn">給油</button>
+        <button id="tripBtn">トリップリセット</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>灯火 / 警告灯</h2>
+      <div class="row">
+        <button id="leftBtn">◀ ウィンカー</button>
+        <button id="rightBtn">ウィンカー ▶</button>
+        <button id="hazardBtn">ハザード</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="lightBtn">ライト</button>
+        <button id="hornBtn">ホーン</button>
+        <button id="muteBtn">音量 OFF</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="beltBtn">シートベルト</button>
+        <button id="doorBtn">ドア</button>
+      </div>
+    </div>
+  </section>
+  <p class="note">エンジンスタートを押すとセルモーター音→3気筒エンジン始動。Dレンジでブレーキを踏んで停車するとアイドリングストップし、ブレーキを離すと再始動します。エコ運転中はメーターリングが緑に光ります。キーボード: ↑/W アクセル、↓/S ブレーキ、←→ ウィンカー、H ホーン。</p>
+</main>
+
+<script>
+'use strict';
+/* ===== 状態 ===== */
+var S={
+  power:'off',            // off | cranking | running | idlestop
+  crankT:0, crankDur:0.9, sweepT:0, lampT:0,
+  speed:0,                // km/h（後退は負）
+  rpm:0, accel:0, brake:0, accelHold:false, brakeHold:false,
+  shift:'P', econ:false, idleStopOff:false, park:false,
+  fuel:0.72, odo:263900.0, trip:0, avgFuel:18.3, temp:18,
+  eco:0,                  // 0..1 エコ度（リング色）
+  left:false,right:false,hazard:false,lights:0, // lights 0 off 1 small 2 head
+  belt:false, door:false, mute:false,
+  dist:0, fuelUsed:0, time:0
+};
+try{
+  var savedOdo=parseFloat(localStorage.getItem('nboxMeter.odo'));
+  if(isFinite(savedOdo)&&savedOdo>0)S.odo=savedOdo;
+  var savedFuel=parseFloat(localStorage.getItem('nboxMeter.fuel'));
+  if(isFinite(savedFuel)&&savedFuel>=0&&savedFuel<=1)S.fuel=savedFuel;
+}catch(e){}
+function saveState(){
+  try{localStorage.setItem('nboxMeter.odo',String(S.odo));localStorage.setItem('nboxMeter.fuel',String(S.fuel));}catch(e){}
+}
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function lerp(a,b,t){return a+(b-a)*t;}
+
+/* ===== 音声（WebAudio合成） ===== */
+var AC=null,eng=null,master=null;
+function ensureAudio(){
+  if(AC){if(AC.state==='suspended')AC.resume();return;}
+  var Ctx=window.AudioContext||window.webkitAudioContext;
+  if(!Ctx)return;
+  AC=new Ctx();
+  master=AC.createGain();master.gain.value=S.mute?0:0.9;master.connect(AC.destination);
+  // 3気筒エンジン: 爆発周波数のこぎり波＋1/2サブ＋排気ノイズ
+  var g=AC.createGain();g.gain.value=0;
+  var filt=AC.createBiquadFilter();filt.type='lowpass';filt.frequency.value=500;filt.Q.value=2.2;
+  var saw=AC.createOscillator();saw.type='sawtooth';saw.frequency.value=20;
+  var sub=AC.createOscillator();sub.type='sine';sub.frequency.value=10;
+  var subG=AC.createGain();subG.gain.value=0.9;
+  var sq=AC.createOscillator();sq.type='square';sq.frequency.value=40;
+  var sqG=AC.createGain();sqG.gain.value=0.22;
+  var nbuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
+  var nd=nbuf.getChannelData(0);
+  for(var i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  var noise=AC.createBufferSource();noise.buffer=nbuf;noise.loop=true;
+  var bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=420;bp.Q.value=0.8;
+  var nG=AC.createGain();nG.gain.value=0.35;
+  saw.connect(filt);sq.connect(sqG);sqG.connect(filt);
+  noise.connect(bp);bp.connect(nG);nG.connect(filt);
+  filt.connect(g);g.connect(master);
+  sub.connect(subG);subG.connect(g);
+  saw.start();sub.start();sq.start();noise.start();
+  eng={g:g,filt:filt,saw:saw,sub:sub,sq:sq,bp:bp};
+}
+function updateEngineAudio(){
+  if(!AC||!eng)return;
+  var t=AC.currentTime;
+  var firing=Math.max(8,S.rpm/60*1.5);           // 3気筒4ストローク爆発周波数
+  var on=(S.power==='running');
+  var load=S.accel;
+  var vol=on?clamp(0.05+S.rpm/8000*0.16+load*0.10,0,0.34):0;
+  eng.g.gain.setTargetAtTime(vol,t,0.05);
+  eng.saw.frequency.setTargetAtTime(firing,t,0.03);
+  eng.sq.frequency.setTargetAtTime(firing*2,t,0.03);
+  eng.sub.frequency.setTargetAtTime(firing/2,t,0.03);
+  eng.filt.frequency.setTargetAtTime(320+S.rpm*0.55+load*900,t,0.05);
+  eng.bp.frequency.setTargetAtTime(300+S.rpm*0.16,t,0.05);
+}
+function crankSound(dur){
+  if(!AC)return;
+  var t=AC.currentTime;
+  var o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(58,t);
+  o.frequency.linearRampToValueAtTime(74,t+dur);
+  var lfo=AC.createOscillator();lfo.type='square';lfo.frequency.value=8.5; // クランキングのリズム
+  var lfoG=AC.createGain();lfoG.gain.value=0.05;
+  var g=AC.createGain();g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(0.11,t+0.05);
+  g.gain.setValueAtTime(0.11,t+dur-0.06);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.05);
+  var f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=420;
+  o.connect(f);f.connect(g);g.connect(master);
+  lfo.connect(lfoG);lfoG.connect(g.gain);
+  o.start(t);lfo.start(t);o.stop(t+dur+0.1);lfo.stop(t+dur+0.1);
+  // スターターの「キュルキュル」高音成分
+  var o2=AC.createOscillator();o2.type='triangle';o2.frequency.setValueAtTime(620,t);
+  o2.frequency.linearRampToValueAtTime(780,t+dur);
+  var g2=AC.createGain();g2.gain.setValueAtTime(0.0001,t);
+  g2.gain.exponentialRampToValueAtTime(0.018,t+0.05);
+  g2.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.03);
+  o2.connect(g2);g2.connect(master);o2.start(t);o2.stop(t+dur+0.1);
+}
+function beep(freq,dur,vol,type){
+  if(!AC)return;
+  var t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();
+  o.type=type||'sine';o.frequency.value=freq;
+  g.gain.setValueAtTime(vol||0.05,t);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+0.02);
+}
+var hornNodes=null;
+function horn(on){
+  if(!AC)return;
+  if(on&&!hornNodes){
+    var g=AC.createGain();g.gain.value=0.0001;
+    g.gain.exponentialRampToValueAtTime(0.09,AC.currentTime+0.03);
+    var o1=AC.createOscillator();o1.type='sawtooth';o1.frequency.value=400;
+    var o2=AC.createOscillator();o2.type='sawtooth';o2.frequency.value=500;
+    var f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=1600;
+    o1.connect(f);o2.connect(f);f.connect(g);g.connect(master);
+    o1.start();o2.start();hornNodes={o1:o1,o2:o2,g:g};
+  }else if(!on&&hornNodes){
+    var h=hornNodes;hornNodes=null;
+    h.g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+0.06);
+    setTimeout(function(){try{h.o1.stop();h.o2.stop();}catch(e){}},120);
+  }
+}
+
+/* ===== 物理・エンジン挙動 ===== */
+function startEngine(fromIdleStop){
+  ensureAudio();
+  S.power='cranking';
+  S.crankT=0;
+  S.crankDur=fromIdleStop?0.45:0.9;
+  if(!fromIdleStop){S.sweepT=0;S.lampT=0;}
+  crankSound(S.crankDur);
+}
+function stopEngine(){
+  S.power='off';S.rpm=0;
+}
+function step(dt){
+  S.time+=dt;
+  var accel=S.accelHold?1:parseFloat(accelRange.value)/100;
+  var brake=S.brakeHold?1:parseFloat(brakeRange.value)/100;
+  if(S.econ)accel=Math.pow(accel,1.45);           // ECON: 穏やかなスロットル
+  S.accel=accel;S.brake=brake;
+
+  if(S.power==='cranking'){
+    S.crankT+=dt;S.sweepT=Math.min(1,S.sweepT+dt/0.9);S.lampT+=dt;
+    S.rpm=260+Math.sin(S.crankT*53)*70;            // クランキング回転のうねり
+    if(S.crankT>=S.crankDur){
+      S.power='running';
+      S.rpm=1650;                                  // 始動直後の吹け上がり
+      beep(880,0.12,0.03);
+    }
+  }
+
+  var moving=Math.abs(S.speed)>0.6;
+  // アイドリングストップ判定
+  if(S.power==='running'&&!S.idleStopOff&&!moving&&brake>0.25&&
+     (S.shift==='D'||S.shift==='S'||S.shift==='L')&&S.fuel>0.02){
+    S.power='idlestop';
+  }
+  if(S.power==='idlestop'&&(brake<0.08||accel>0.06||S.shift==='P'||S.shift==='R'||S.idleStopOff)){
+    startEngine(true);
+  }
+
+  // 目標回転数（CVT: 回転が先に上がり速度が追いつく）
+  var rpmTarget=0;
+  if(S.power==='running'){
+    var idle=700;
+    if(S.shift==='P'||S.shift==='N'){
+      rpmTarget=idle+accel*6100;                   // 空吹かし
+    }else{
+      var base=idle+Math.abs(S.speed)*16;
+      var demand=accel*(S.econ?4300:5800);
+      rpmTarget=base+demand;
+      if(S.shift==='S')rpmTarget=Math.max(rpmTarget,moving?3100:1100);
+      if(S.shift==='L')rpmTarget=Math.max(rpmTarget,moving?4200:1300);
+      if(S.shift==='R')rpmTarget=idle+accel*2600;
+      if(brake>0.1&&accel<0.05)rpmTarget=Math.max(idle+Math.abs(S.speed)*13,900);
+    }
+    if(S.fuel<=0)rpmTarget=0;
+    rpmTarget=clamp(rpmTarget,0,7300);
+    var rate=(rpmTarget>S.rpm)?2.6:1.7;            // 上昇は速く、下降はゆっくり（CVT感）
+    S.rpm+=(rpmTarget-S.rpm)*Math.min(1,dt*rate);
+    if(S.fuel<=0&&S.rpm<300){S.power='off';S.rpm=0;}
+  }else if(S.power!=='cranking'){
+    S.rpm+=(0-S.rpm)*Math.min(1,dt*4);
+    if(S.rpm<1)S.rpm=0;
+  }
+
+  // 加減速
+  var drive=0;
+  if(S.power==='running'&&S.fuel>0&&!S.park){
+    var powerCurve=clamp((S.rpm-650)/5200,0,1);
+    if(S.shift==='D'||S.shift==='S'||S.shift==='L'){
+      var top=(S.shift==='L')?72:141;
+      drive=accel*(4.5+11*powerCurve)*clamp(1-Math.max(0,S.speed)/top,0,1);
+      if(S.shift==='S')drive*=1.12;
+    }else if(S.shift==='R'){
+      drive=-accel*(3+6*powerCurve)*clamp(1-Math.abs(Math.min(0,S.speed))/22,0,1);
+    }
+  }
+  var drag=0.25+Math.abs(S.speed)*0.006+Math.pow(Math.abs(S.speed)/60,2)*0.55;
+  var engineBrake=0;
+  if(accel<0.03&&moving&&(S.shift==='D'||S.shift==='S'||S.shift==='L'||S.shift==='R')){
+    engineBrake=(S.shift==='L')?2.6:(S.shift==='S'?1.7:0.8);
+  }
+  var a=drive-Math.sign(S.speed)*(drag+engineBrake)-Math.sign(S.speed||drive)*brake*26;
+  if(S.park)a=-Math.sign(S.speed)*30;
+  S.speed+=a*dt*3.6;                               // m/s^2 → km/h
+  if(Math.abs(S.speed)<0.35&&(accel<0.03||brake>0.1||S.park))S.speed=0;
+  S.speed=clamp(S.speed,-24,142);
+
+  // 走行距離・燃料・燃費
+  var dkm=Math.abs(S.speed)*dt/3600;
+  S.odo+=dkm;S.trip+=dkm;S.dist+=dkm;
+  if(S.power==='running'){
+    var use=(0.000010+accel*0.00011+S.rpm/7300*0.00005)*dt*(S.econ?0.88:1);
+    S.fuel=clamp(S.fuel-use,0,1);S.fuelUsed+=use*35; // タンク約35L換算
+    if(S.dist>0.05&&S.fuelUsed>0.001){
+      var inst=clamp(S.dist/S.fuelUsed,4,32);
+      S.avgFuel+=(inst-S.avgFuel)*Math.min(1,dt*0.02);
+    }
+  }
+  if(Math.floor(S.time*2)!==Math.floor((S.time-dt)*2))saveState();
+
+  // エコ運転判定（リング色）
+  var ecoNow=0;
+  if(S.power==='running'||S.power==='idlestop'){
+    var limit=S.econ?0.55:0.42;
+    if(S.power==='idlestop')ecoNow=1;
+    else if(moving&&accel<limit&&S.rpm<3200&&brake<0.35)ecoNow=1;
+    else if(!moving&&accel<0.05)ecoNow=0.7;
+  }
+  S.eco+=(ecoNow-S.eco)*Math.min(1,dt*2.2);
+  updateEngineAudio();
+}
+
+/* ===== 描画 ===== */
+var cv=document.getElementById('cluster'),ctx=cv.getContext('2d');
+var DW=1280,DH=592;
+function fitCanvas(){
+  var r=cv.getBoundingClientRect();
+  var dpr=Math.min(2,window.devicePixelRatio||1);
+  var w=Math.max(320,Math.round(r.width*dpr));
+  cv.width=w;cv.height=Math.round(w*DH/DW);
+}
+window.addEventListener('resize',fitCanvas);
+window.addEventListener('orientationchange',function(){setTimeout(fitCanvas,60);});
+
+function ecoColor(alpha){
+  // 非エコ: 青白 / エコ: 緑
+  var r=Math.round(lerp(150,40,S.eco));
+  var g=Math.round(lerp(210,230,S.eco));
+  var b=Math.round(lerp(255,110,S.eco));
+  return 'rgba('+r+','+g+','+b+','+(alpha==null?1:alpha)+')';
+}
+function dial(cx,cy,r,ringGlow){
+  // 奥行きのあるシルバーリング
+  ctx.save();
+  ctx.shadowColor='rgba(0,0,0,.85)';ctx.shadowBlur=26;ctx.shadowOffsetY=10;
+  var g=ctx.createRadialGradient(cx-r*0.4,cy-r*0.5,r*0.1,cx,cy,r*1.08);
+  g.addColorStop(0,'#f2f4f6');g.addColorStop(0.75,'#aeb6bd');g.addColorStop(1,'#5d666e');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+  if(ringGlow){
+    ctx.save();
+    ctx.strokeStyle=ecoColor(0.95);ctx.lineWidth=7;
+    ctx.shadowColor=ecoColor(1);ctx.shadowBlur=22;
+    ctx.beginPath();ctx.arc(cx,cy,r-4,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+  }
+  var g2=ctx.createRadialGradient(cx,cy-r*0.35,r*0.1,cx,cy,r*0.94);
+  g2.addColorStop(0,'#23282d');g2.addColorStop(0.7,'#111417');g2.addColorStop(1,'#050607');
+  ctx.fillStyle=g2;ctx.beginPath();ctx.arc(cx,cy,r*0.925,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(cx,cy,r*0.925,0,Math.PI*2);ctx.stroke();
+}
+function text(s,x,y,size,color,align,weight){
+  ctx.fillStyle=color;ctx.font=(weight||600)+' '+size+'px -apple-system,"Hiragino Sans",sans-serif';
+  ctx.textAlign=align||'center';ctx.textBaseline='middle';
+  ctx.fillText(s,x,y);
+}
+function needle(cx,cy,r,angle,color,width){
+  ctx.save();
+  ctx.translate(cx,cy);ctx.rotate(angle);
+  ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.moveTo(-r*0.16,width*0.9);ctx.lineTo(r*0.84,0);ctx.lineTo(-r*0.16,-width*0.9);
+  ctx.closePath();ctx.fill();
+  ctx.restore();
+  var g=ctx.createRadialGradient(cx-6,cy-8,2,cx,cy,26);
+  g.addColorStop(0,'#e8ecef');g.addColorStop(1,'#6a737b');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,24,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#22262a';ctx.beginPath();ctx.arc(cx,cy,10,0,Math.PI*2);ctx.fill();
+}
+var A0=Math.PI*0.75,ASWEEP=Math.PI*1.5; // 左下から右下まで270度
+function valAngle(v,max){return A0+clamp(v/max,0,1)*ASWEEP;}
+function sweepVal(v,max){
+  if(S.power==='cranking'||(S.power==='running'&&S.sweepT<1)){
+    var t=S.sweepT;
+    var f=t<0.55?(t/0.55):(1-(t-0.55)/0.45);
+    return max*clamp(f,0,1);
+  }
+  return v;
+}
+function ticks(cx,cy,r,max,minor,major,labelEvery,redFrom){
+  for(var v=0;v<=max+0.001;v+=minor){
+    var a=valAngle(v,max),isMajor=Math.abs(v/major-Math.round(v/major))<0.001;
+    var r1=r*(isMajor?0.78:0.83),r2=r*0.885;
+    ctx.strokeStyle=(redFrom!=null&&v>=redFrom)?'#ff453a':'#e8edf1';
+    ctx.lineWidth=isMajor?4:2;
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);
+    ctx.lineTo(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2);
+    ctx.stroke();
+    if(labelEvery&&Math.abs(v/labelEvery-Math.round(v/labelEvery))<0.001){
+      text(String(Math.round(v)),cx+Math.cos(a)*r*0.64,cy+Math.sin(a)*r*0.64,r*0.115,
+           (redFrom!=null&&v>=redFrom)?'#ff6b61':'#f2f5f7');
+    }
+  }
+  if(redFrom!=null){
+    ctx.strokeStyle='#ff453a';ctx.lineWidth=9;
+    ctx.beginPath();ctx.arc(cx,cy,r*0.855,valAngle(redFrom,max),valAngle(max,max));ctx.stroke();
+  }
+}
+function lamp(x,y,label,color,on,size){
+  if(!on)return;
+  ctx.save();
+  ctx.shadowColor=color;ctx.shadowBlur=14;
+  text(label,x,y,size||17,color,'center',800);
+  ctx.restore();
+}
+function draw(){
+  var scale=cv.width/DW;
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.clearRect(0,0,DW,DH);
+  var bg=ctx.createLinearGradient(0,0,0,DH);
+  bg.addColorStop(0,'#191e23');bg.addColorStop(0.5,'#0a0c0e');bg.addColorStop(1,'#050607');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,DW,DH);
+  // メーターフードの弧
+  ctx.strokeStyle='rgba(255,255,255,.10)';ctx.lineWidth=3;
+  ctx.beginPath();ctx.ellipse(640,330,612,300,0,Math.PI*1.02,Math.PI*1.98);ctx.stroke();
+
+  var on=(S.power!=='off');
+  var lampCheck=(S.power==='cranking'&&S.lampT<1.4);
+  var cy=292,leftX=318,centerX=640,rightX=962;
+  var sideR=196,centerR=238;
+
+  /* 左: タコメーター */
+  dial(leftX,cy,sideR,on);
+  ticks(leftX,cy,sideR,8,0.5,1,1,6.5);
+  text('x1000r/min',leftX,cy-sideR*0.42,17,'#aeb8c0');
+  needle(leftX,cy,sideR*0.92,valAngle(sweepVal(S.rpm/1000,8),8),'#ff7a1a',7);
+  // ECON表示
+  lamp(leftX,cy+sideR*0.52,'ECON','#3ddc6e',on&&S.econ,19);
+  // アイドリングストップ表示
+  if(on&&(S.power==='idlestop'||!S.idleStopOff)){
+    var asColor=S.power==='idlestop'?'#3ddc6e':'rgba(160,175,185,.55)';
+    ctx.save();ctx.strokeStyle=asColor;ctx.lineWidth=3;
+    if(S.power==='idlestop'){ctx.shadowColor='#3ddc6e';ctx.shadowBlur=14;}
+    ctx.beginPath();ctx.arc(leftX,cy+sideR*0.74,17,Math.PI*0.35,Math.PI*1.95);ctx.stroke();
+    text('A',leftX,cy+sideR*0.74,19,asColor,'center',800);
+    ctx.restore();
+  }
+
+  /* 中央: スピードメーター 140km/h */
+  dial(centerX,cy,centerR,on);
+  ticks(centerX,cy,centerR,140,10,20,20,null);
+  text('km/h',centerX,cy-centerR*0.44,19,'#aeb8c0');
+  needle(centerX,cy,centerR*0.92,valAngle(sweepVal(Math.abs(S.speed),140),140),'#ff7a1a',8);
+  // シフトポジション
+  var shifts=['P','R','N','D','S','L'];
+  for(var i=0;i<shifts.length;i++){
+    var sx=centerX+(i-2.5)*40,sy=cy+centerR*0.60;
+    if(S.shift===shifts[i]&&on){
+      ctx.strokeStyle='#3ddc6e';ctx.lineWidth=2.5;
+      ctx.strokeRect(sx-15,sy-16,30,32);
+      text(shifts[i],sx,sy,22,'#8ff5ae','center',800);
+    }else{
+      text(shifts[i],sx,sy,19,on?'#c7d0d7':'#4c565f');
+    }
+  }
+  var now=new Date();
+  var hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0');
+  if(on)text(hh+':'+mm+'   '+S.temp+'℃',centerX,cy+centerR*0.80,15,'#93a3ae');
+
+  /* 右: 燃料計＋マルチインフォ */
+  dial(rightX,cy,sideR,on);
+  // 燃料計（上部の弧 E〜F）
+  var fa0=Math.PI*1.08,fa1=Math.PI*1.92;
+  ctx.strokeStyle='rgba(255,255,255,.25)';ctx.lineWidth=5;
+  ctx.beginPath();ctx.arc(rightX,cy-sideR*0.08,sideR*0.72,fa0,fa1);ctx.stroke();
+  for(var f=0;f<=4;f++){
+    var a=lerp(fa0,fa1,f/4);
+    ctx.strokeStyle=f===0?'#ff453a':'#e8edf1';ctx.lineWidth=3;
+    ctx.beginPath();
+    ctx.moveTo(rightX+Math.cos(a)*sideR*0.63,cy-sideR*0.08+Math.sin(a)*sideR*0.63);
+    ctx.lineTo(rightX+Math.cos(a)*sideR*0.72,cy-sideR*0.08+Math.sin(a)*sideR*0.72);
+    ctx.stroke();
+  }
+  text('E',rightX+Math.cos(fa0)*sideR*0.50,cy-sideR*0.08+Math.sin(fa0)*sideR*0.50,19,'#ff6b61');
+  text('F',rightX+Math.cos(fa1)*sideR*0.50,cy-sideR*0.08+Math.sin(fa1)*sideR*0.50,19,'#f2f5f7');
+  text('⛽',rightX,cy-sideR*0.52,20,'#c7d0d7');
+  var fuelA=lerp(fa0,fa1,clamp(S.fuel,0,1));
+  ctx.save();ctx.translate(rightX,cy-sideR*0.08);ctx.rotate(fuelA);
+  ctx.fillStyle='#ff7a1a';
+  ctx.beginPath();ctx.moveTo(-14,4);ctx.lineTo(sideR*0.66,0);ctx.lineTo(-14,-4);ctx.closePath();ctx.fill();
+  ctx.restore();
+  ctx.fillStyle='#39414a';ctx.beginPath();ctx.arc(rightX,cy-sideR*0.08,13,0,Math.PI*2);ctx.fill();
+  // マルチインフォメーション（控えめなデジタル表示）
+  if(on){
+    var range=Math.round(S.fuel*35*S.avgFuel);
+    text('平均 '+S.avgFuel.toFixed(1)+' km/L',rightX,cy+sideR*0.34,16,'#dbe6ee');
+    text('航続可能 '+range+' km',rightX,cy+sideR*0.34+26,15,'#aeb8c0');
+    text('ODO '+S.odo.toFixed(1)+' km',rightX,cy+sideR*0.34+52,15,'#aeb8c0');
+    text('TRIP '+S.trip.toFixed(1)+' km',rightX,cy+sideR*0.34+78,15,'#93a3ae');
+  }
+
+  /* 警告灯・表示灯 */
+  var blink=(S.time%1)<0.55;
+  var ly=DH-42;
+  lamp(120,ly,'◀','#3ddc6e',on&&blink&&(S.left||S.hazard),26);
+  lamp(1160,ly,'▶','#3ddc6e',on&&blink&&(S.right||S.hazard),26);
+  lamp(240,ly,'シートベルト','#ff453a',on&&!S.belt,15);
+  lamp(400,ly,'ドア','#ff453a',on&&S.door,16);
+  lamp(520,ly,'Pブレーキ','#ff453a',on&&S.park,16);
+  lamp(660,ly,'燃料','#ffb340',on&&S.fuel<0.12,16);
+  lamp(780,ly,'ABS','#ffb340',lampCheck,16);
+  lamp(880,ly,'エンジン','#ffb340',lampCheck,16);
+  lamp(1010,ly,S.lights===2?'ハイビーム':'ライト','#7fd0ff',on&&S.lights>0,15);
+  if(S.power==='idlestop')lamp(centerX,64,'アイドリングストップ中','#3ddc6e',true,16);
+}
+
+/* ===== UI ===== */
+var accelRange=document.getElementById('accelRange'),brakeRange=document.getElementById('brakeRange');
+var accelVal=document.getElementById('accelVal'),brakeVal=document.getElementById('brakeVal');
+function $(id){return document.getElementById(id);}
+function hold(btn,prop){
+  var el=$(btn);
+  function dn(e){e.preventDefault();ensureAudio();S[prop]=true;el.classList.add('on');}
+  function up(){S[prop]=false;el.classList.remove('on');}
+  el.addEventListener('pointerdown',dn);
+  el.addEventListener('pointerup',up);
+  el.addEventListener('pointerleave',up);
+  el.addEventListener('pointercancel',up);
+}
+hold('accelBtn','accelHold');hold('brakeBtn','brakeHold');
+$('startBtn').addEventListener('click',function(){
+  ensureAudio();
+  if(S.power==='off')startEngine(false);
+  else{stopEngine();beep(520,0.15,0.035);}
+});
+document.querySelectorAll('#shiftRow button').forEach(function(b){
+  b.addEventListener('click',function(){
+    ensureAudio();
+    var next=b.getAttribute('data-shift');
+    if(Math.abs(S.speed)>3&&(next==='P'||next==='R')){beep(220,0.15,0.05,'square');return;}
+    S.shift=next;
+    document.querySelectorAll('#shiftRow button').forEach(function(x){x.classList.toggle('on',x===b);});
+    beep(740,0.06,0.025);
+  });
+});
+function toggle(id,fn){
+  $(id).addEventListener('click',function(){ensureAudio();fn(this);});
+}
+toggle('econBtn',function(b){S.econ=!S.econ;b.classList.toggle('on',S.econ);});
+toggle('idleOffBtn',function(b){S.idleStopOff=!S.idleStopOff;b.classList.toggle('on',S.idleStopOff);});
+toggle('parkBtn',function(b){S.park=!S.park;b.classList.toggle('on',S.park);});
+toggle('refuelBtn',function(){S.fuel=1;saveState();beep(980,0.1,0.03);});
+toggle('tripBtn',function(){S.trip=0;});
+toggle('leftBtn',function(b){S.left=!S.left;if(S.left)S.right=false;b.classList.toggle('on',S.left);$('rightBtn').classList.remove('on');});
+toggle('rightBtn',function(b){S.right=!S.right;if(S.right)S.left=false;b.classList.toggle('on',S.right);$('leftBtn').classList.remove('on');});
+toggle('hazardBtn',function(b){S.hazard=!S.hazard;b.classList.toggle('on',S.hazard);});
+toggle('lightBtn',function(b){S.lights=(S.lights+1)%3;b.classList.toggle('on',S.lights>0);});
+toggle('beltBtn',function(b){S.belt=!S.belt;b.classList.toggle('on',S.belt);});
+toggle('doorBtn',function(b){S.door=!S.door;b.classList.toggle('on',S.door);});
+toggle('muteBtn',function(b){
+  S.mute=!S.mute;b.classList.toggle('on',S.mute);
+  b.textContent=S.mute?'音量 ON':'音量 OFF';
+  if(master)master.gain.value=S.mute?0:0.9;
+});
+var hornBtn=$('hornBtn');
+hornBtn.addEventListener('pointerdown',function(e){e.preventDefault();ensureAudio();horn(true);hornBtn.classList.add('on');});
+['pointerup','pointerleave','pointercancel'].forEach(function(ev){
+  hornBtn.addEventListener(ev,function(){horn(false);hornBtn.classList.remove('on');});
+});
+var keys={};
+window.addEventListener('keydown',function(e){
+  keys[e.key.toLowerCase()]=true;
+  if(e.key==='ArrowUp'||e.key.toLowerCase()==='w')S.accelHold=true;
+  if(e.key==='ArrowDown'||e.key.toLowerCase()==='s')S.brakeHold=true;
+  if(e.key.toLowerCase()==='h'){ensureAudio();horn(true);}
+});
+window.addEventListener('keyup',function(e){
+  keys[e.key.toLowerCase()]=false;
+  if(e.key==='ArrowUp'||e.key.toLowerCase()==='w')S.accelHold=false;
+  if(e.key==='ArrowDown'||e.key.toLowerCase()==='s')S.brakeHold=false;
+  if(e.key.toLowerCase()==='h')horn(false);
+});
+var lastBlink=false;
+function refreshUI(){
+  accelVal.textContent=accelRange.value+'%';
+  brakeVal.textContent=brakeRange.value+'%';
+  $('startBtn').classList.toggle('running',S.power==='running'||S.power==='idlestop');
+  var st={off:'OFF',cranking:'始動中',running:'エンジン始動',idlestop:'アイドリングストップ'}[S.power];
+  $('roState').textContent=st;
+  $('roSpeed').textContent=Math.round(Math.abs(S.speed))+' km/h';
+  $('roRpm').textContent=Math.round(S.rpm)+' rpm';
+  $('roEco').textContent=S.power==='off'?'—':(S.eco>0.6?'エコ（緑）':'通常（青白）');
+  var blinkOn=(S.left||S.right||S.hazard)&&S.power!=='off'&&(S.time%1)<0.55;
+  if(blinkOn&&!lastBlink)beep(1200,0.05,0.035,'square');
+  if(!blinkOn&&lastBlink&&(S.left||S.right||S.hazard))beep(900,0.04,0.025,'square');
+  lastBlink=blinkOn;
+}
+
+/* ===== メインループ ===== */
+var lastT=performance.now();
+function frame(now){
+  var dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
+  step(dt);
+  draw();
+  refreshUI();
+  requestAnimationFrame(frame);
+}
+fitCanvas();
+requestAnimationFrame(frame);
+// 検証用フック
+window.__nbox={S:S,step:step,startEngine:startEngine,stopEngine:stopEngine,draw:draw};
+</script>
+</body>
+</html>
