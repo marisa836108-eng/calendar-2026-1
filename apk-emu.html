@@ -45,6 +45,20 @@
   label { display:block; font-size:13px; color:var(--muted); }
   .err { color:var(--accent); }
   input[type=file] { display:none; }
+  #phoneFrame { width:min(400px,100%); height:640px; max-height:78vh; margin:14px auto 0;
+    border:3px solid var(--ink); border-radius:28px; overflow:hidden; position:relative;
+    background:#fff; color:#22252a; }
+  #phoneScreen { height:100%; overflow:auto; }
+  #phoneScreen > div { min-height:100%; }
+  #toast { position:absolute; left:50%; bottom:28px; transform:translateX(-50%);
+    background:rgba(20,20,20,.88); color:#fff; padding:10px 18px; border-radius:999px;
+    font-size:14px; display:none; max-width:88%; text-align:center; z-index:5; }
+  #dialogBox { position:absolute; inset:0; background:rgba(0,0,0,.4); display:none;
+    align-items:center; justify-content:center; z-index:6; padding:24px; }
+  #dialogCard { background:#fff; color:#22252a; border-radius:16px; padding:20px; width:100%; max-width:320px; }
+  #dialogCard h3 { margin:0 0 8px; font-size:17px; }
+  #dialogCard p { margin:0 0 16px; font-size:14px; line-height:1.6; white-space:pre-wrap; }
+  #dialogBtns { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -63,6 +77,21 @@
     </div>
     <p class="note">PCではドラッグ＆ドロップもできます。</p>
     <div id="summary"><p class="note">まだ読み込んでいません。</p></div>
+  </section>
+
+  <section id="guiSection" style="display:none">
+    <h2>アプリ画面（GUIサブセット）</h2>
+    <p class="note">ActivityのonCreateを実行し、setContentViewされたViewツリーをHTMLで描画します。
+    ボタンや日付などのタップも動きます。対応は単純な画面向けのサブセットです。</p>
+    <button class="btn primary" id="launchBtn">アプリを起動</button>
+    <div id="phoneFrame" style="display:none">
+      <div id="phoneScreen"></div>
+      <div id="toast"></div>
+      <div id="dialogBox"><div id="dialogCard">
+        <h3 id="dialogTitle"></h3><p id="dialogMsg"></p>
+        <div id="dialogBtns"></div>
+      </div></div>
+    </div>
   </section>
 
   <section id="demo" style="display:none">
@@ -93,10 +122,13 @@
     <p class="note">
       できること：APK（ZIP）の展開、AndroidManifest.xmlの解析、classes.dexのクラス／メソッド列挙、
       純粋な計算ロジック（数値・文字列・配列・Mapなど）のDalvikバイトコード実行。
-      String / StringBuilder / Math / HashMap / TreeMap / ArrayList など一部のJava APIはスタブ実装しています。<br>
-      できないこと：Androidの画面（Activity / View）の表示、AndroidフレームワークAPI、ネイティブコード（.so）、
-      try/catch、multidexの2つ目以降。未対応のものは成功したふりをせずエラーになります。
-      つまり「アプリをそのまま起動する」段階ではなく、「APKの中の計算部分をブラウザで動かす」試作品です。
+      String / StringBuilder / Math / HashMap / TreeMap / ArrayList など一部のJava APIはスタブ実装しています。
+      さらにActivityのonCreateを実行し、プログラムで組み立てたViewツリー（LinearLayout / TextView /
+      Button / EditText / CheckBox / ScrollViewなど）をHTMLで描画して、タップも処理できます。<br>
+      できないこと：複雑なレイアウトXML（resources.arsc未解析のためID対応が取れない場合あり）、
+      RecyclerView等の高度なView、画像リソースの実表示、AndroidフレームワークAPI全般、
+      ネイティブコード（.so）、try/catch、multidexの2つ目以降。
+      未対応のものは成功したふりをせずエラーになります。
     </p>
   </section>
 </main>
@@ -199,7 +231,7 @@ async function extractZipEntry(bytes, entry) {
 /* ---------- Binary AndroidManifest.xml (AXML) ---------- */
 function parseAxml(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const result = { packageName: null, versionCode: null, versionName: null, minSdk: null, targetSdk: null };
+  const result = { packageName: null, versionCode: null, versionName: null, minSdk: null, targetSdk: null, activities: [] };
   if (bytes.length < 8 || dv.getUint16(0, true) !== 0x0003) return result;
   let strings = [];
   function readStringPool(off) {
@@ -228,6 +260,8 @@ function parseAxml(bytes) {
     return out;
   }
   let off = dv.getUint16(2, true);
+  const elemStack = [];
+  let currentActivity = null;
   while (off + 8 <= bytes.length) {
     const type = dv.getUint16(off, true);
     const size = dv.getUint32(off + 4, true);
@@ -254,7 +288,19 @@ function parseAxml(bytes) {
         if (elemName === 'manifest' && aName === 'versionName') result.versionName = value;
         if (elemName === 'uses-sdk' && aName === 'minSdkVersion') result.minSdk = value;
         if (elemName === 'uses-sdk' && aName === 'targetSdkVersion') result.targetSdk = value;
+        if ((elemName === 'activity' || elemName === 'activity-alias') && aName === 'name') {
+          currentActivity = { name: String(value), launcher: false, main: false };
+          result.activities.push(currentActivity);
+        }
+        if (currentActivity && elemName === 'action' && aName === 'name' &&
+            value === 'android.intent.action.MAIN') currentActivity.main = true;
+        if (currentActivity && elemName === 'category' && aName === 'name' &&
+            value === 'android.intent.category.LAUNCHER') currentActivity.launcher = true;
       }
+      elemStack.push(elemName);
+    } else if (type === 0x0103) { // end element
+      const ended = elemStack.pop();
+      if (ended === 'activity' || ended === 'activity-alias') currentActivity = null;
     }
     off += size;
   }
@@ -451,6 +497,20 @@ const STUB_SUPER = {
   'Ljava/lang/Double;': 'Ljava/lang/Object;',
   'Ljava/lang/Boolean;': 'Ljava/lang/Object;',
   'Ljava/util/Calendar;': 'Ljava/lang/Object;',
+  'Landroid/widget/Button;': 'Landroid/widget/TextView;',
+  'Landroid/widget/EditText;': 'Landroid/widget/TextView;',
+  'Landroid/widget/CheckBox;': 'Landroid/widget/TextView;',
+  'Landroid/widget/Switch;': 'Landroid/widget/TextView;',
+  'Landroid/widget/TextView;': 'Landroid/view/View;',
+  'Landroid/widget/ImageView;': 'Landroid/view/View;',
+  'Landroid/widget/ProgressBar;': 'Landroid/view/View;',
+  'Landroid/widget/LinearLayout;': 'Landroid/view/ViewGroup;',
+  'Landroid/widget/FrameLayout;': 'Landroid/view/ViewGroup;',
+  'Landroid/widget/RelativeLayout;': 'Landroid/view/ViewGroup;',
+  'Landroid/widget/ScrollView;': 'Landroid/view/ViewGroup;',
+  'Landroid/view/ViewGroup;': 'Landroid/view/View;',
+  'Landroid/app/Activity;': 'Landroid/content/Context;',
+  'Landroid/content/Context;': 'Ljava/lang/Object;',
 };
 function isWideType(t) { return t === 'J' || t === 'D'; }
 function defaultValue(t) {
@@ -573,7 +633,9 @@ class Interpreter {
     if (desc === 'Ljava/lang/StringBuilder;') return { __cls: desc, buf: '', fields: {} };
     if (desc === 'Ljava/util/HashMap;' || desc === 'Ljava/util/TreeMap;') return { __cls: desc, map: new Map(), fields: {} };
     if (desc === 'Ljava/util/ArrayList;' || desc === 'Ljava/util/HashSet;') return { __cls: desc, items: [], fields: {} };
-    return { __cls: desc, fields: {} };
+    const obj = { __cls: desc, fields: {} };
+    initGuiObject(this, obj, desc);
+    return obj;
   }
   invokeStatic(desc, name, protoDesc, args) {
     this.ensureClassInit(desc);
@@ -605,7 +667,7 @@ class Interpreter {
     const a = args;
     const str = (v) => v === null || v === undefined ? 'null' : displayValue(v, this);
     // Object
-    if (name === '<init>' && (desc === 'Ljava/lang/Object;' || !this.dex.classes.has(desc))) return undefined;
+    if (name === '<init>' && (desc === 'Ljava/lang/Object;' || (!this.dex.classes.has(desc) && !(desc && desc.startsWith('Landroid/'))))) return undefined;
     if (name === 'toString' && protoDesc === '()Ljava/lang/String;') return str(receiver);
     if (name === 'hashCode' && protoDesc === '()I') {
       const s = canonicalKey(receiver); let h = 0;
@@ -806,6 +868,8 @@ class Interpreter {
       if (name === 'asList') return { __cls: 'Ljava/util/ArrayList;', fields: {}, items: a[0].items.slice() };
       if (name === 'toString') return '[' + a[0].items.map(x => str(x)).join(', ') + ']';
     }
+    const guiResult = guiStub(this, desc, name, protoDesc, receiver, args);
+    if (guiResult !== GUI_UNHANDLED) return guiResult;
     throw new Error('未対応API: ' + key + '（Androidフレームワークや未実装のJava APIは実行できません）');
   }
 
@@ -1006,7 +1070,8 @@ class Interpreter {
             const f = this.dex.fields[unit(pc + 1)];
             this.ensureClassInit(f.classDesc);
             if (op <= 0x66) {
-              const v = this.staticFields.get(this.fieldKey(f));
+              let v = this.staticFields.get(this.fieldKey(f));
+              if (v === undefined) v = androidConstant(f.classDesc, f.name);
               regs[aa] = v === undefined ? defaultValue(f.type) : v;
             } else {
               this.staticFields.set(this.fieldKey(f), regs[aa]);
@@ -1161,6 +1226,735 @@ class Interpreter {
   }
 }
 
+/* ---------- Android GUI subset ---------- */
+const GUI_UNHANDLED = Symbol('gui-unhandled');
+const GUI_DENSITY = 2;
+const VIEW_KINDS = {
+  'Landroid/view/View;': 'view',
+  'Landroid/view/ViewGroup;': 'group',
+  'Landroid/widget/LinearLayout;': 'linear',
+  'Landroid/widget/FrameLayout;': 'frame',
+  'Landroid/widget/RelativeLayout;': 'relative',
+  'Landroid/widget/ScrollView;': 'scroll',
+  'Landroid/widget/TextView;': 'text',
+  'Landroid/widget/Button;': 'button',
+  'Landroid/widget/EditText;': 'edit',
+  'Landroid/widget/ImageView;': 'image',
+  'Landroid/widget/CheckBox;': 'check',
+  'Landroid/widget/Switch;': 'switch',
+  'Landroid/widget/ProgressBar;': 'progress',
+  'Landroid/widget/Space;': 'view',
+};
+function guiKindOf(interp, desc) {
+  let cur = desc; const seen = new Set();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    if (VIEW_KINDS[cur]) return VIEW_KINDS[cur];
+    const cls = interp && interp.dex.classes.get(cur);
+    cur = cls ? cls.superclass : (STUB_SUPER[cur] || null);
+  }
+  return null;
+}
+function isActivityDesc(interp, desc) {
+  let cur = desc; const seen = new Set();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    if (cur === 'Landroid/app/Activity;') return true;
+    const cls = interp && interp.dex.classes.get(cur);
+    cur = cls ? cls.superclass : (STUB_SUPER[cur] || null);
+  }
+  return false;
+}
+function initGuiObject(interp, obj, desc) {
+  const kind = guiKindOf(interp, desc);
+  if (kind) {
+    obj.gui = { kind, children: [], text: '', hint: '', textSize: 14, textColor: null,
+      bgColor: null, background: null, padding: [0,0,0,0], gravity: 0, orientation: 0,
+      visibility: 0, enabled: 1, id: -1, layoutParams: null, clickListener: null,
+      typeface: null, singleLine: false, ellipsize: null, checked: 0, imageRes: 0,
+      minHeight: 0, allCaps: null, parent: null };
+  } else if (isActivityDesc(interp, desc)) {
+    obj.guiActivity = { contentView: null, finished: false, title: '' };
+  }
+}
+function androidConstant(cls, name) {
+  const C = {
+    'Landroid/graphics/Color;': { WHITE:-1, BLACK:-16777216, RED:-65536, GREEN:-16711936,
+      BLUE:-16776961, YELLOW:-256, CYAN:-16711681, MAGENTA:-65281, GRAY:-7829368,
+      DKGRAY:-12303292, LTGRAY:-3355444, TRANSPARENT:0 },
+    'Landroid/view/Gravity;': { LEFT:3, RIGHT:5, CENTER_HORIZONTAL:1, CENTER_VERTICAL:16,
+      CENTER:17, TOP:48, BOTTOM:80, START:8388611, END:8388613, FILL:119, FILL_HORIZONTAL:7,
+      FILL_VERTICAL:112, NO_GRAVITY:0 },
+    'Landroid/view/View;': { VISIBLE:0, INVISIBLE:4, GONE:8, NO_ID:-1,
+      SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:8192, SYSTEM_UI_FLAG_FULLSCREEN:4,
+      SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN:1024, SYSTEM_UI_FLAG_HIDE_NAVIGATION:2 },
+    'Landroid/widget/LinearLayout;': { HORIZONTAL:0, VERTICAL:1 },
+    'Landroid/os/Build$VERSION;': { SDK_INT:34, RELEASE:'14' },
+    'Landroid/os/Build;': { MODEL:'APK Emulator', MANUFACTURER:'Muse', BRAND:'muse', DEVICE:'emu', PRODUCT:'emu' },
+    'Landroid/graphics/drawable/GradientDrawable;': { RECTANGLE:0, OVAL:1, LINE:2, RING:3 },
+    'Landroid/widget/Toast;': { LENGTH_SHORT:0, LENGTH_LONG:1 },
+    'Landroid/util/TypedValue;': { COMPLEX_UNIT_PX:0, COMPLEX_UNIT_DIP:1, COMPLEX_UNIT_SP:2 },
+    'Landroid/widget/ImageView$ScaleType;': {},
+  };
+  if (C[cls] && name in C[cls]) return C[cls][name];
+  if (cls.endsWith('$LayoutParams;') || cls === 'Landroid/view/ViewGroup$LayoutParams;' ||
+      cls === 'Landroid/view/ViewGroup$MarginLayoutParams;') {
+    if (name === 'MATCH_PARENT' || name === 'FILL_PARENT') return -1;
+    if (name === 'WRAP_CONTENT') return -2;
+  }
+  if (cls === 'Landroid/graphics/Typeface;') {
+    const styles = { NORMAL:0, BOLD:1, ITALIC:2, BOLD_ITALIC:3 };
+    if (name in styles) return styles[name];
+    if (name.startsWith('DEFAULT') || name === 'SANS_SERIF' || name === 'SERIF' || name === 'MONOSPACE') {
+      return { __cls: cls, fields: {}, style: name.includes('BOLD') ? 1 : 0, family: name };
+    }
+  }
+  if (cls === 'Landroid/text/TextUtils$TruncateAt;') {
+    return { __cls: cls, fields: {}, name };
+  }
+  return undefined;
+}
+function colorCss(c) {
+  if (c === null || c === undefined) return null;
+  const u = c >>> 0;
+  const a = (u >>> 24) & 0xff, r = (u >>> 16) & 0xff, g = (u >>> 8) & 0xff, b = u & 0xff;
+  if (a === 0) return 'transparent';
+  return a === 255 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${(a/255).toFixed(3)})`;
+}
+function parseColorValue(s) {
+  if (typeof s !== 'string') throw new Error('Color.parseColor: 文字列ではありません');
+  const named = { white:-1, black:-16777216, red:-65536, green:-16711936, blue:-16776961,
+    yellow:-256, cyan:-16711681, magenta:-65281, gray:-7829368, transparent:0 };
+  const lower = s.toLowerCase();
+  if (lower in named) return named[lower];
+  const m = s.match(/^#([0-9a-fA-F]{3,8})$/);
+  if (!m) throw new Error('Color.parseColor: 不正な色 ' + s);
+  let hex = m[1];
+  if (hex.length === 3) hex = 'FF' + hex.split('').map(ch => ch + ch).join('');
+  else if (hex.length === 4) hex = hex.split('').map(ch => ch + ch).join('');
+  else if (hex.length === 6) hex = 'FF' + hex;
+  return parseInt(hex, 16) | 0;
+}
+function floatArg(protoDesc, args, i) {
+  // proto params: find i-th param type; float args arrive as int bits
+  const params = [];
+  let p = protoDesc.slice(1, protoDesc.indexOf(')'));
+  while (p.length) {
+    if (p[0] === 'L') { const e = p.indexOf(';') + 1; params.push(p.slice(0, e)); p = p.slice(e); }
+    else if (p[0] === '[') { let e = 1; while (p[e] === '[') e++; if (p[e] === 'L') e = p.indexOf(';', e) + 1; else e++; params.push(p.slice(0, e)); p = p.slice(e); }
+    else { params.push(p[0]); p = p.slice(1); }
+  }
+  return params[i] === 'F' ? f32FromBits(args[i]) : args[i];
+}
+function makeLayoutParams(cls, w, h, weight) {
+  return { __cls: cls, fields: {}, lp: { width: w, height: h, weight: weight || 0,
+    leftMargin:0, topMargin:0, rightMargin:0, bottomMargin:0, gravity:-1 } };
+}
+function findViewByIdIn(view, id) {
+  if (!view || !view.gui) return null;
+  if (view.gui.id === id) return view;
+  for (const child of view.gui.children) {
+    const hit = findViewByIdIn(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+function collectViews(view, out) {
+  out = out || [];
+  if (!view || !view.gui) return out;
+  out.push(view);
+  for (const child of view.gui.children) collectViews(child, out);
+  return out;
+}
+function findViewByText(view, text) {
+  return collectViews(view).find(v => v.gui.text === text) || null;
+}
+function clickView(interp, view) {
+  interp.steps = 0;
+  if (!view || !view.gui) throw new Error('クリック対象のViewがありません');
+  if (view.gui.kind === 'check' || view.gui.kind === 'switch') view.gui.checked = view.gui.checked ? 0 : 1;
+  const listener = view.gui.clickListener;
+  if (listener) {
+    interp.invokeVirtual(listener, 'onClick', '(Landroid/view/View;)V', [view]);
+  }
+  return view;
+}
+function guiStub(interp, desc, name, protoDesc, receiver, args) {
+  const a = args;
+  const host = interp.guiHost || (interp.guiHost = {});
+  const log = interp.log || (() => {});
+  const gui = receiver && receiver.gui;
+  const act = receiver && receiver.guiActivity;
+
+  // --- static helpers ---
+  if (desc === 'Landroid/graphics/Color;') {
+    if (name === 'parseColor') return parseColorValue(a[0]);
+    if (name === 'rgb') return (0xFF000000 | ((a[0]&0xff)<<16) | ((a[1]&0xff)<<8) | (a[2]&0xff)) | 0;
+    if (name === 'argb') return (((a[0]&0xff)<<24) | ((a[1]&0xff)<<16) | ((a[2]&0xff)<<8) | (a[3]&0xff)) | 0;
+    if (name === 'alpha') return (a[0] >>> 24) & 0xff;
+    if (name === 'red') return (a[0] >> 16) & 0xff;
+    if (name === 'green') return (a[0] >> 8) & 0xff;
+    if (name === 'blue') return a[0] & 0xff;
+  }
+  if (desc === 'Landroid/graphics/Typeface;') {
+    if (name === 'create') return { __cls: desc, fields: {}, style: a[1] || 0, family: a[0] };
+    if (name === 'defaultFromStyle') return { __cls: desc, fields: {}, style: a[0] || 0 };
+    if (name === 'createFromStyle') return { __cls: desc, fields: {}, style: a[0] || 0 };
+  }
+  if (desc === 'Landroid/text/TextUtils;') {
+    if (name === 'isEmpty') return !a[0] ? 1 : 0;
+    if (name === 'equals') return a[0] === a[1] ? 1 : 0;
+  }
+  if (desc === 'Landroid/util/Log;') {
+    const msg = a.map(x => typeof x === 'string' ? x : displayValue(x, interp)).join(' ');
+    log('[Log.' + name + '] ' + msg);
+    return 0;
+  }
+  if (desc === 'Landroid/util/TypedValue;' && name === 'applyDimension') {
+    const v = floatArg(protoDesc, a, 1);
+    return bitsFromF32(a[0] === 0 ? v : v * GUI_DENSITY);
+  }
+  if (desc === 'Landroid/widget/Toast;') {
+    if (name === 'makeText') {
+      return { __cls: desc, fields: {}, toastText: a[1] === null || a[1] === undefined ? '' : String(a[1]) };
+    }
+    if (name === 'show' && receiver) {
+      host.lastToast = receiver.toastText;
+      log('[Toast] ' + receiver.toastText);
+      if (host.onToast) host.onToast(receiver.toastText);
+      return undefined;
+    }
+    if (name === 'cancel' || name === 'setDuration' || name === 'setGravity') return undefined;
+  }
+  if (desc === 'Landroid/app/AlertDialog$Builder;') {
+    if (name === '<init>') { receiver.dialog = { title:'', message:'', buttons:[] }; return undefined; }
+    const d = receiver.dialog || (receiver.dialog = { title:'', message:'', buttons:[] });
+    if (name === 'setTitle') { d.title = String(a[0] ?? ''); return receiver; }
+    if (name === 'setMessage') { d.message = String(a[0] ?? ''); return receiver; }
+    if (name === 'setPositiveButton' || name === 'setNegativeButton' || name === 'setNeutralButton') {
+      d.buttons.push({ label: String(a[0] ?? ''), listener: a[1] || null });
+      return receiver;
+    }
+    if (name === 'setCancelable') return receiver;
+    if (name === 'create' || name === 'show') {
+      host.lastDialog = d;
+      log('[AlertDialog] ' + d.title + ' ' + d.message);
+      if (host.onDialog) host.onDialog(d);
+      return { __cls: 'Landroid/app/AlertDialog;', fields: {}, dialog: d };
+    }
+  }
+  if (desc === 'Landroid/app/AlertDialog;' && (name === 'show' || name === 'dismiss' || name === 'cancel')) {
+    if (name === 'show' && host.onDialog) host.onDialog(receiver.dialog);
+    return undefined;
+  }
+
+  // --- constructors of stub classes ---
+  if (name === '<init>') {
+    if (receiver && !receiver.gui && !receiver.guiActivity) initGuiObject(interp, receiver, desc);
+    if (desc && desc.endsWith('$LayoutParams;')) {
+      const w = a[0] === undefined ? -2 : a[0];
+      const h = a[1] === undefined ? -2 : a[1];
+      const weight = a.length > 2 ? floatArg(protoDesc, a, 2) : 0;
+      receiver.lp = { width:w, height:h, weight: weight || 0,
+        leftMargin:0, topMargin:0, rightMargin:0, bottomMargin:0, gravity:-1 };
+      return undefined;
+    }
+    if (desc === 'Landroid/graphics/drawable/GradientDrawable;') {
+      receiver.drawable = { color:null, radius:0, strokeWidth:0, strokeColor:null, shape:0 };
+      return undefined;
+    }
+    if (desc === 'Landroid/os/Bundle;') { receiver.bundle = new Map(); return undefined; }
+    if (desc === 'Landroid/view/GestureDetector;') { receiver.gestureListener = a[1] || a[0]; return undefined; }
+    if (desc === 'Landroid/content/Intent;') { receiver.intent = { args: a.slice() }; return undefined; }
+    if (gui || act || (desc && desc.startsWith('Landroid/'))) return undefined;
+    return GUI_UNHANDLED;
+  }
+
+  // --- LayoutParams fields via methods ---
+  if (receiver && receiver.lp) {
+    if (name === 'setMargins') {
+      receiver.lp.leftMargin = a[0]; receiver.lp.topMargin = a[1];
+      receiver.lp.rightMargin = a[2]; receiver.lp.bottomMargin = a[3];
+      return undefined;
+    }
+  }
+  // LayoutParams margin/width fields are read/written via iput/iget on fields map;
+  // sync in render: check fields map keys.
+  if (desc === 'Landroid/graphics/drawable/GradientDrawable;' && receiver) {
+    const d = receiver.drawable || (receiver.drawable = { color:null, radius:0, strokeWidth:0, strokeColor:null });
+    if (name === 'setColor') { d.color = a[0]; return undefined; }
+    if (name === 'setCornerRadius') { d.radius = floatArg(protoDesc, a, 0); return undefined; }
+    if (name === 'setCornerRadii') { d.radius = 0; return undefined; }
+    if (name === 'setStroke') { d.strokeWidth = a[0]; d.strokeColor = a[1]; return undefined; }
+    if (name === 'setShape') { d.shape = a[0]; return undefined; }
+    if (name === 'setAlpha') return undefined;
+  }
+  if (desc === 'Landroid/os/Bundle;' && receiver) {
+    const b = receiver.bundle || (receiver.bundle = new Map());
+    if (name.startsWith('put')) { b.set(a[0], a[1]); return undefined; }
+    if (name === 'getInt') return b.has(a[0]) ? b.get(a[0]) : (a[1] || 0);
+    if (name === 'getLong') return b.has(a[0]) ? b.get(a[0]) : (a[1] || Wide.fromLong(0n));
+    if (name === 'getString') return b.has(a[0]) ? b.get(a[0]) : (a[1] ?? null);
+    if (name === 'getBoolean') return b.has(a[0]) ? b.get(a[0]) : (a[1] || 0);
+    if (name === 'containsKey') return b.has(a[0]) ? 1 : 0;
+    if (name === 'isEmpty') return b.size === 0 ? 1 : 0;
+    if (name === 'size') return b.size;
+  }
+  if (desc === 'Landroid/view/GestureDetector;') {
+    if (name === 'onTouchEvent') return 0;
+    if (name === 'setIsLongpressEnabled') return undefined;
+  }
+  if (desc === 'Landroid/view/MotionEvent;' && receiver) {
+    if (name === 'getX') return bitsFromF32(receiver.x || 0);
+    if (name === 'getY') return bitsFromF32(receiver.y || 0);
+    if (name === 'getAction') return receiver.action || 0;
+    if (name === 'getEventTime' || name === 'getDownTime') return Wide.fromLong(BigInt(Date.now()));
+  }
+
+  // --- Resources / Window / Context ---
+  if (desc === 'Landroid/content/res/Resources;' && receiver) {
+    if (name === 'getDisplayMetrics') {
+      if (!receiver.metrics) {
+        receiver.metrics = { __cls: 'Landroid/util/DisplayMetrics;', fields: {
+          'Landroid/util/DisplayMetrics;.density:F': bitsFromF32(GUI_DENSITY),
+          'Landroid/util/DisplayMetrics;.scaledDensity:F': bitsFromF32(GUI_DENSITY),
+          'Landroid/util/DisplayMetrics;.widthPixels:I': 800,
+          'Landroid/util/DisplayMetrics;.heightPixels:I': 1280,
+          'Landroid/util/DisplayMetrics;.densityDpi:I': 320,
+        } };
+      }
+      return receiver.metrics;
+    }
+    if (name === 'getString') {
+      if (!host._warnedString) { host._warnedString = true; log('注意: Resources.getString は未対応のため空文字を返します（resources.arsc未解析）'); }
+      return '';
+    }
+    if (name === 'getColor') return -16777216;
+    if (name === 'getDimension') return bitsFromF32(0);
+    if (name === 'getConfiguration') return { __cls: 'Landroid/content/res/Configuration;', fields: {} };
+  }
+  if (desc === 'Landroid/view/Window;' && receiver) {
+    if (name === 'getDecorView') {
+      if (!receiver.decor) {
+        receiver.decor = { __cls: 'Landroid/view/View;', fields: {} };
+        initGuiObject(interp, receiver.decor, 'Landroid/view/View;');
+      }
+      return receiver.decor;
+    }
+    return undefined; // setStatusBarColor etc: ignore
+  }
+  const isContext = act || desc === 'Landroid/content/Context;' || desc === 'Landroid/app/Activity;';
+  if (isContext && receiver) {
+    if (name === 'getResources') {
+      if (!receiver._resources) receiver._resources = { __cls: 'Landroid/content/res/Resources;', fields: {} };
+      return receiver._resources;
+    }
+    if (name === 'getPackageName') return host.packageName || '';
+    if (name === 'getWindow') {
+      if (!receiver._window) receiver._window = { __cls: 'Landroid/view/Window;', fields: {} };
+      return receiver._window;
+    }
+    if (name === 'getSystemService') return null;
+    if (name === 'getApplicationContext' || name === 'getBaseContext') return receiver;
+    if (name === 'getString') return '';
+    if (name === 'startActivity' || name === 'startActivityForResult') {
+      log('[startActivity] 画面遷移は未対応のためログのみ');
+      return undefined;
+    }
+    if (name === 'finish') { if (act) act.finished = true; log('[finish] Activity終了'); return undefined; }
+    if (name === 'setTitle') { if (act) act.title = String(a[0] ?? ''); return undefined; }
+    if (name === 'getIntent') return { __cls: 'Landroid/content/Intent;', fields: {} };
+    if (name === 'onCreate' || name === 'onStart' || name === 'onResume' || name === 'onPause' ||
+        name === 'onStop' || name === 'onDestroy' || name === 'onSaveInstanceState' ||
+        name === 'onRestoreInstanceState' || name === 'onActivityResult' || name === 'onNewIntent') {
+      return undefined;
+    }
+    if (name === 'dispatchTouchEvent' || name === 'onTouchEvent') return 0;
+    if (name === 'onBackPressed') return undefined;
+    if (name === 'setContentView') {
+      if (!act) receiver.guiActivity = { contentView: null, finished: false, title: '' };
+      const target = receiver.guiActivity;
+      if (typeof a[0] === 'number') {
+        const inflated = inflateLayoutById(interp, a[0]);
+        if (!inflated) throw new Error('setContentView(int): レイアウトID ' + a[0] + ' に対応するXMLを特定できません（resources.arsc未解析）');
+        target.contentView = inflated;
+      } else {
+        target.contentView = a[0];
+      }
+      if (host.onContentChanged) host.onContentChanged(receiver);
+      return undefined;
+    }
+    if (name === 'findViewById') {
+      return act && act.contentView ? findViewByIdIn(act.contentView, a[0]) : null;
+    }
+    if (name === 'getLayoutInflater') return { __cls: 'Landroid/view/LayoutInflater;', fields: {} };
+  }
+  if (desc === 'Landroid/view/LayoutInflater;') {
+    if (name === 'inflate') {
+      const inflated = inflateLayoutById(interp, a[0]);
+      if (!inflated) throw new Error('LayoutInflater.inflate: レイアウトIDを特定できません');
+      return inflated;
+    }
+  }
+
+  // --- View methods ---
+  if (gui && receiver) {
+    switch (name) {
+      case 'setText': gui.text = a[0] === null || a[0] === undefined ? '' : String(a[0]); return undefined;
+      case 'getText': return gui.text;
+      case 'setHint': gui.hint = String(a[0] ?? ''); return undefined;
+      case 'getHint': return gui.hint;
+      case 'setTextSize': gui.textSize = floatArg(protoDesc, a, a.length - 1); return undefined;
+      case 'getTextSize': return bitsFromF32(gui.textSize);
+      case 'setTextColor': gui.textColor = a[0]; return undefined;
+      case 'setBackgroundColor': gui.bgColor = a[0]; gui.background = null; return undefined;
+      case 'setBackground': case 'setBackgroundDrawable':
+        gui.background = a[0] && a[0].drawable ? a[0].drawable : null; return undefined;
+      case 'getBackground': return null;
+      case 'setPadding': gui.padding = [a[0], a[1], a[2], a[3]]; return undefined;
+      case 'setPaddingRelative': gui.padding = [a[0], a[1], a[2], a[3]]; return undefined;
+      case 'getPaddingLeft': return gui.padding[0];
+      case 'getPaddingTop': return gui.padding[1];
+      case 'getPaddingRight': return gui.padding[2];
+      case 'getPaddingBottom': return gui.padding[3];
+      case 'setGravity': gui.gravity = a[0]; return undefined;
+      case 'getGravity': return gui.gravity;
+      case 'setOrientation': gui.orientation = a[0]; return undefined;
+      case 'getOrientation': return gui.orientation;
+      case 'addView': {
+        const child = a[0];
+        if (child && child.gui) {
+          child.gui.parent = receiver;
+          const lpArg = a.find(x => x && x.lp);
+          if (lpArg) child.gui.layoutParams = lpArg;
+          const index = a.find(x => typeof x === 'number');
+          if (index !== undefined && index >= 0 && index <= gui.children.length) gui.children.splice(index, 0, child);
+          else gui.children.push(child);
+        }
+        return undefined;
+      }
+      case 'removeView': {
+        const i = gui.children.indexOf(a[0]);
+        if (i >= 0) gui.children.splice(i, 1);
+        return undefined;
+      }
+      case 'removeAllViews': gui.children = []; return undefined;
+      case 'getChildCount': return gui.children.length;
+      case 'getChildAt': return gui.children[a[0]] || null;
+      case 'setVisibility': gui.visibility = a[0]; return undefined;
+      case 'getVisibility': return gui.visibility;
+      case 'setEnabled': gui.enabled = a[0] ? 1 : 0; return undefined;
+      case 'isEnabled': return gui.enabled;
+      case 'setOnClickListener': gui.clickListener = a[0]; return undefined;
+      case 'setOnTouchListener': gui.touchListener = a[0]; return undefined;
+      case 'setId': gui.id = a[0]; return undefined;
+      case 'getId': return gui.id;
+      case 'findViewById': return findViewByIdIn(receiver, a[0]);
+      case 'setLayoutParams': if (a[0] && a[0].lp) gui.layoutParams = a[0]; return undefined;
+      case 'getLayoutParams': return gui.layoutParams;
+      case 'setTypeface': gui.typeface = a[0]; return undefined;
+      case 'setSingleLine': gui.singleLine = !!a[0]; return undefined;
+      case 'setEllipsize': gui.ellipsize = a[0]; return undefined;
+      case 'setMaxLines': case 'setLines': case 'setMinLines': return undefined;
+      case 'setChecked': gui.checked = a[0] ? 1 : 0; return undefined;
+      case 'isChecked': return gui.checked;
+      case 'toggle': gui.checked = gui.checked ? 0 : 1; return undefined;
+      case 'setOnCheckedChangeListener': gui.checkedListener = a[0]; return undefined;
+      case 'setImageResource': gui.imageRes = a[0]; return undefined;
+      case 'setImageDrawable': case 'setImageBitmap': gui.imageRes = -1; return undefined;
+      case 'setScaleType': return undefined;
+      case 'setMinHeight': case 'setMinimumHeight': gui.minHeight = a[0]; return undefined;
+      case 'setMinWidth': case 'setMinimumWidth': return undefined;
+      case 'setAllCaps': gui.allCaps = !!a[0]; return undefined;
+      case 'setFillViewport': gui.fillViewport = !!a[0]; return undefined;
+      case 'setSystemUiVisibility': return undefined;
+      case 'setClickable': case 'setFocusable': case 'setFocusableInTouchMode': return undefined;
+      case 'setTag': gui.tag = a[a.length - 1]; return undefined;
+      case 'getTag': return gui.tag ?? null;
+      case 'getContext': return host.activity || null;
+      case 'getResources':
+        if (!receiver._resources) receiver._resources = { __cls: 'Landroid/content/res/Resources;', fields: {} };
+        return receiver._resources;
+      case 'post': case 'postDelayed': return 1;
+      case 'invalidate': case 'requestLayout': return undefined;
+      case 'performClick': clickView(interp, receiver); return 1;
+      case 'onTouchEvent': return 0;
+      case 'setAlpha': gui.alpha = floatArg(protoDesc, a, 0); return undefined;
+      case 'setProgress': gui.progress = a[0]; return undefined;
+      case 'getProgress': return gui.progress || 0;
+      case 'setMax': gui.progressMax = a[0]; return undefined;
+      case 'setInputType': case 'setSelection': case 'setSelectAllOnFocus': return undefined;
+      case 'length': return gui.text.length;
+      case 'append': gui.text += String(a[0] ?? ''); return undefined;
+    }
+  }
+  return GUI_UNHANDLED;
+}
+function syncLayoutParams(view) {
+  const lpObj = view.gui.layoutParams;
+  if (!lpObj || !lpObj.lp) return null;
+  const lp = { ...lpObj.lp };
+  // fields written via iput (e.g. params.topMargin = dp(14))
+  for (const [k, v] of Object.entries(lpObj.fields || {})) {
+    const field = k.split('.').pop().split(':')[0];
+    if (field in lp) lp[field] = field === 'weight' ? f32FromBits(v) : v;
+  }
+  return lp;
+}
+function escHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+function gravityAlign(g) {
+  // returns [justify-content, align-items, text-align]
+  let jc = 'flex-start', ai = 'stretch', ta = 'left';
+  if (g & 1) { jc = 'center'; ta = 'center'; }
+  if ((g & 5) === 5) { jc = 'flex-end'; ta = 'right'; }
+  if (g & 16) ai = 'center';
+  if ((g & 80) === 80) ai = 'flex-end';
+  if ((g & 48) === 48) ai = 'flex-start';
+  return [jc, ai, ta];
+}
+function renderViewHtml(view, registry, counter) {
+  registry = registry || new Map();
+  counter = counter || { n: 0 };
+  if (!view || !view.gui) return '';
+  const g = view.gui;
+  if (g.visibility === 8) return '';
+  const vid = counter.n++;
+  registry.set(vid, view);
+  const px = (v) => Math.round(v / GUI_DENSITY) + 'px';
+  const styles = ['box-sizing:border-box', 'min-width:0'];
+  if (g.visibility === 4) styles.push('visibility:hidden');
+  if (g.alpha !== undefined) styles.push('opacity:' + g.alpha);
+  const lp = syncLayoutParams(view);
+  if (lp) {
+    if (lp.weight > 0) styles.push('flex:' + lp.weight + ' 1 0');
+    if (lp.width === -1) styles.push('width:100%');
+    else if (lp.width > 0) styles.push('width:' + px(lp.width));
+    if (lp.height === -1) styles.push('height:100%');
+    else if (lp.height > 0) styles.push('height:' + px(lp.height));
+    if (lp.leftMargin) styles.push('margin-left:' + px(lp.leftMargin));
+    if (lp.topMargin) styles.push('margin-top:' + px(lp.topMargin));
+    if (lp.rightMargin) styles.push('margin-right:' + px(lp.rightMargin));
+    if (lp.bottomMargin) styles.push('margin-bottom:' + px(lp.bottomMargin));
+    if (lp.gravity === 1 || lp.gravity === 17) styles.push('align-self:center');
+    if (lp.gravity === 5) styles.push('align-self:flex-end');
+  }
+  if (g.padding.some(v => v)) {
+    styles.push(`padding:${px(g.padding[1])} ${px(g.padding[2])} ${px(g.padding[3])} ${px(g.padding[0])}`);
+  }
+  if (g.minHeight) styles.push('min-height:' + px(g.minHeight));
+  if (g.background) {
+    const d = g.background;
+    if (d.color !== null && d.color !== undefined) styles.push('background:' + colorCss(d.color));
+    if (d.radius) styles.push('border-radius:' + px(Math.min(d.radius, 200)));
+    if (d.strokeWidth) styles.push(`border:${Math.max(1, Math.round(d.strokeWidth / GUI_DENSITY))}px solid ${colorCss(d.strokeColor)}`);
+    if (d.shape === 1) styles.push('border-radius:50%');
+  } else if (g.bgColor !== null && g.bgColor !== undefined) {
+    styles.push('background:' + colorCss(g.bgColor));
+  }
+  const [, , textAlign] = gravityAlign(g.gravity);
+  const childrenHtml = () => g.children.map(c => renderViewHtml(c, registry, counter)).join('');
+  const clickAttr = g.clickListener || g.kind === 'button' || g.kind === 'check' || g.kind === 'switch'
+    ? ` data-vid="${vid}"` : ` data-vid="${vid}"`;
+  const textStyle = () => {
+    const st = [...styles];
+    st.push('font-size:' + Math.max(8, g.textSize) + 'px');
+    if (g.textColor !== null && g.textColor !== undefined) st.push('color:' + colorCss(g.textColor));
+    if (g.typeface && g.typeface.style & 1) st.push('font-weight:700');
+    if (g.typeface && g.typeface.style & 2) st.push('font-style:italic');
+    st.push('text-align:' + textAlign);
+    st.push('white-space:pre-wrap', 'word-break:break-word');
+    if (g.singleLine) st.push('white-space:nowrap', 'overflow:hidden', 'text-overflow:ellipsis');
+    if (!g.enabled) st.push('opacity:.5');
+    return st.join(';');
+  };
+  switch (g.kind) {
+    case 'linear': {
+      const vertical = g.orientation === 1;
+      const [jc, ai] = gravityAlign(g.gravity);
+      styles.push('display:flex', 'flex-direction:' + (vertical ? 'column' : 'row'));
+      styles.push(vertical ? 'align-items:' + (ai === 'stretch' ? 'stretch' : ai) : 'align-items:' + ai);
+      if (vertical && (g.gravity & 16)) styles.push('justify-content:center');
+      if (!vertical && (g.gravity & 1)) styles.push('justify-content:center');
+      return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
+    }
+    case 'scroll':
+      styles.push('overflow-y:auto', 'height:100%', 'max-height:100%');
+      return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
+    case 'frame': case 'relative': case 'group':
+      styles.push('position:relative');
+      return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
+    case 'text':
+      return `<div${clickAttr} style="${textStyle()}">${escHtml(g.text)}</div>`;
+    case 'button':
+      return `<button type="button"${clickAttr} ${g.enabled ? '' : 'disabled'} style="${textStyle()};appearance:none;${g.background ? '' : 'border:1px solid #c9ccd1;'}${g.background || (g.bgColor !== null && g.bgColor !== undefined) ? '' : 'background:#e8e4da;'}cursor:pointer;font-family:inherit">${escHtml(g.allCaps ? g.text.toUpperCase() : g.text)}</button>`;
+    case 'edit':
+      return `<input${clickAttr} data-edit="1" value="${escHtml(g.text)}" placeholder="${escHtml(g.hint)}" style="${textStyle()};width:100%;border:1px solid #c9ccd1;border-radius:8px;font-family:inherit">`;
+    case 'check': case 'switch':
+      return `<label${clickAttr} style="${textStyle()};display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" ${g.checked ? 'checked' : ''} style="width:18px;height:18px;flex:none">${escHtml(g.text)}</label>`;
+    case 'image':
+      styles.push('display:flex', 'align-items:center', 'justify-content:center', 'background:#e8e4da', 'color:#8a8f98', 'min-height:48px', 'font-size:12px');
+      return `<div${clickAttr} style="${styles.join(';')}">画像</div>`;
+    case 'progress': {
+      const pct = g.progressMax ? Math.round((g.progress || 0) / g.progressMax * 100) : 0;
+      return `<div${clickAttr} style="${styles.join(';')};height:6px;background:#e8e4da;border-radius:3px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#d64541"></div></div>`;
+    }
+    default:
+      return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
+  }
+}
+/* --- layout XML inflate (best effort) --- */
+function parseAxmlTree(bytes) {
+  // reuse string pool logic via parseAxml-like walk
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 8 || dv.getUint16(0, true) !== 0x0003) return null;
+  let strings = [];
+  function readPool(off) {
+    const headerSize = dv.getUint16(off + 2, true);
+    const count = dv.getUint32(off + 8, true);
+    const flags = dv.getUint32(off + 16, true);
+    const start = dv.getUint32(off + 20, true);
+    const utf8 = (flags & 0x100) !== 0;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const rel = dv.getUint32(off + headerSize + i * 4, true);
+      let p = off + start + rel;
+      if (utf8) {
+        let l16 = bytes[p++]; if (l16 & 0x80) l16 = ((l16 & 0x7f) << 8) | bytes[p++];
+        let l8 = bytes[p++]; if (l8 & 0x80) l8 = ((l8 & 0x7f) << 8) | bytes[p++];
+        out.push(new TextDecoder('utf-8').decode(bytes.subarray(p, p + l8)));
+      } else {
+        let len = dv.getUint16(p, true); p += 2;
+        if (len & 0x8000) { len = ((len & 0x7fff) << 16) | dv.getUint16(p, true); p += 2; }
+        let str = '';
+        for (let j = 0; j < len; j++) str += String.fromCharCode(dv.getUint16(p + j * 2, true));
+        out.push(str);
+      }
+    }
+    return out;
+  }
+  let root = null;
+  const stack = [];
+  let off = dv.getUint16(2, true);
+  while (off + 8 <= bytes.length) {
+    const type = dv.getUint16(off, true);
+    const size = dv.getUint32(off + 4, true);
+    if (size <= 0) break;
+    if (type === 0x0001) strings = readPool(off);
+    else if (type === 0x0102) {
+      const nameIdx = dv.getUint32(off + 20, true);
+      const attrStart = dv.getUint16(off + 24, true);
+      const attrSize = dv.getUint16(off + 26, true);
+      const attrCount = dv.getUint16(off + 28, true);
+      const node = { tag: strings[nameIdx] || '', attrs: {}, children: [] };
+      for (let i = 0; i < attrCount; i++) {
+        const a = off + 16 + attrStart + i * attrSize;
+        const aName = strings[dv.getUint32(a + 4, true)] || '';
+        const rawIdx = dv.getUint32(a + 8, true);
+        const dataType = bytes[a + 15];
+        const data = dv.getUint32(a + 16, true);
+        node.attrs[aName] = rawIdx !== 0xffffffff ? strings[rawIdx]
+          : dataType === 0x03 ? strings[data] : { dataType, data };
+      }
+      if (stack.length) stack[stack.length - 1].children.push(node);
+      else if (!root) root = node;
+      stack.push(node);
+    } else if (type === 0x0103) stack.pop();
+    off += size;
+  }
+  return root;
+}
+function inflateLayoutById(interp, resId) {
+  const host = interp.guiHost || {};
+  if (!host.entries || !host.bytes) return null;
+  const layouts = [...host.entries.keys()].filter(n => /^res\/layout[^/]*\/[^/]+\.xml$/.test(n));
+  if (layouts.length !== 1) {
+    interp.log('レイアウトXML候補: ' + (layouts.join(', ') || 'なし') +
+      '（IDとの対応はresources.arsc未解析のため特定できません）');
+    return null;
+  }
+  // synchronous inflate is not possible for deflated entries; loadApk pre-extracts below
+  const tree = host.layoutTrees && host.layoutTrees[layouts[0]];
+  if (!tree) return null;
+  return inflateNode(interp, tree);
+}
+function inflateNode(interp, node) {
+  const tagMap = {
+    LinearLayout:'Landroid/widget/LinearLayout;', FrameLayout:'Landroid/widget/FrameLayout;',
+    RelativeLayout:'Landroid/widget/RelativeLayout;', ScrollView:'Landroid/widget/ScrollView;',
+    TextView:'Landroid/widget/TextView;', Button:'Landroid/widget/Button;',
+    EditText:'Landroid/widget/EditText;', ImageView:'Landroid/widget/ImageView;',
+    CheckBox:'Landroid/widget/CheckBox;', Switch:'Landroid/widget/Switch;',
+    ProgressBar:'Landroid/widget/ProgressBar;', View:'Landroid/view/View;',
+    ViewGroup:'Landroid/view/ViewGroup;',
+  };
+  const desc = tagMap[node.tag] || (node.tag.includes('.')
+    ? 'L' + node.tag.replace(/\./g, '/') + ';' : 'Landroid/view/View;');
+  const view = interp.newObject(desc);
+  if (!view.gui) initGuiObject(interp, view, 'Landroid/view/View;');
+  const dim = (v) => {
+    if (typeof v === 'string') {
+      if (v === 'match_parent' || v === 'fill_parent') return -1;
+      if (v === 'wrap_content') return -2;
+      const n = parseFloat(v);
+      return Number.isNaN(n) ? -2 : Math.round(n * GUI_DENSITY);
+    }
+    if (v && v.dataType === 0x10) return v.data | 0;
+    if (v && v.dataType === 0x05) return Math.round(((v.data >> 8) / 256) * GUI_DENSITY);
+    return -2;
+  };
+  const at = node.attrs;
+  if (typeof at.text === 'string') view.gui.text = at.text;
+  if (typeof at.hint === 'string') view.gui.hint = at.hint;
+  if (at.orientation && at.orientation.data === 1) view.gui.orientation = 1;
+  if (at.id && at.id.data !== undefined) view.gui.id = at.id.data | 0;
+  view.gui.layoutParams = makeLayoutParams('Landroid/view/ViewGroup$LayoutParams;',
+    dim(at.layout_width), dim(at.layout_height), 0);
+  for (const child of node.children) {
+    const cv = inflateNode(interp, child);
+    cv.gui.parent = view;
+    view.gui.children.push(cv);
+  }
+  return view;
+}
+function launchActivity(state) {
+  const interp = state.interp;
+  const manifest = state.manifest || {};
+  const activities = manifest.activities || [];
+  const chosen = activities.find(x => x.main && x.launcher) || activities[0];
+  let desc = null;
+  if (chosen && chosen.name) {
+    let name = chosen.name;
+    if (name.startsWith('.')) name = (manifest.packageName || '') + name;
+    else if (!name.includes('.')) name = (manifest.packageName || '') + '.' + name;
+    desc = 'L' + name.replace(/\./g, '/') + ';';
+  }
+  if (!desc || !state.dex.classes.has(desc)) {
+    // fallback: first Activity subclass in dex
+    for (const cls of state.dex.classes.values()) {
+      if (isActivityDesc(interp, cls.desc)) { desc = cls.desc; break; }
+    }
+  }
+  if (!desc) throw new Error('起動できるActivityが見つかりません');
+  interp.steps = 0;
+  interp.log('Activity起動: ' + desc.replace(/^L|;$/g, '').replace(/\//g, '.'));
+  interp.ensureClassInit(desc);
+  const activity = interp.newObject(desc);
+  if (!activity.guiActivity) activity.guiActivity = { contentView: null, finished: false, title: '' };
+  interp.guiHost = interp.guiHost || {};
+  interp.guiHost.activity = activity;
+  // constructor
+  try { interp.invokeDirect(desc, '<init>', '()V', activity, []); } catch (e) {
+    if (!/未対応API/.test(e.message)) throw e;
+  }
+  interp.invokeVirtual(activity, 'onCreate', '(Landroid/os/Bundle;)V', [null]);
+  if (!activity.guiActivity.contentView) {
+    interp.log('注意: setContentViewが呼ばれていません。画面は空です。');
+  }
+  return activity;
+}
+
 async function loadApk(bytes, log) {
   const entries = parseZipEntries(bytes);
   log('ZIPエントリ: ' + [...entries.keys()].join(', '));
@@ -1177,16 +1971,26 @@ async function loadApk(bytes, log) {
   const dex = new Dex(dexBytes);
   log('DEX version=' + dex.version + ' strings=' + dex.strings.length + ' types=' + dex.types.length +
       ' methods=' + dex.methods.length + ' classes=' + dex.classes.size);
-  return { entries, manifest, dex, interp: new Interpreter(dex, log) };
+  const interp = new Interpreter(dex, log);
+  interp.guiHost = { entries, bytes, manifest, log, packageName: manifest ? manifest.packageName : null, layoutTrees: {} };
+  for (const name of entries.keys()) {
+    if (/^res\/layout[^/]*\/[^/]+\.xml$/.test(name)) {
+      try { interp.guiHost.layoutTrees[name] = parseAxmlTree(await extractZipEntry(bytes, entries.get(name))); }
+      catch (e) { log('レイアウトXML解析失敗: ' + name + ' ' + e.message); }
+    }
+  }
+  return { entries, manifest, dex, interp };
 }
 
-globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, Interpreter, loadApk, displayValue };
+globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, Interpreter, loadApk, displayValue, launchActivity, renderViewHtml, collectViews, clickView, findViewByText };
 
 /* ===== UI ===== */
 (function () {
   const $ = (id) => document.getElementById(id);
   const logEl = $('log');
   let state = null;
+  let guiRegistry = new Map();
+  let guiActivity = null;
   function log(msg) {
     logEl.textContent += msg + '\n';
     logEl.scrollTop = logEl.scrollHeight;
@@ -1220,6 +2024,9 @@ globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, In
     renderClasses();
     renderRunner();
     runDemo();
+    $('guiSection').style.display = 'block';
+    $('phoneFrame').style.display = 'none';
+    guiRegistry = new Map();
   }
   function renderClasses() {
     const html = [];
@@ -1320,6 +2127,80 @@ globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, In
       $('result').textContent = 'エラー: ' + e.message;
       log('実行エラー: ' + e.message);
     }
+  });
+  function renderGui() {
+    if (!guiActivity || !guiActivity.guiActivity.contentView) return;
+    guiRegistry = new Map();
+    const scrollEl = $('phoneScreen');
+    const scrollTop = scrollEl.scrollTop;
+    scrollEl.innerHTML = ApkEmu.renderViewHtml(
+      guiActivity.guiActivity.contentView, guiRegistry, { n: 0 });
+    scrollEl.scrollTop = scrollTop;
+  }
+  function showToast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.style.display = 'block';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.style.display = 'none'; }, 2600);
+  }
+  function showDialog(d) {
+    $('dialogTitle').textContent = d.title || '';
+    $('dialogMsg').textContent = d.message || '';
+    const box = $('dialogBtns');
+    box.innerHTML = '';
+    (d.buttons.length ? d.buttons : [{ label: 'OK', listener: null }]).forEach((b) => {
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = b.label;
+      btn.addEventListener('click', () => {
+        $('dialogBox').style.display = 'none';
+        if (b.listener) {
+          try {
+            state.interp.invokeVirtual(b.listener, 'onClick',
+              '(Landroid/content/DialogInterface;I)V', [null, -1]);
+          } catch (e) { log('ダイアログボタン実行エラー: ' + e.message); }
+          renderGui();
+        }
+      });
+      box.appendChild(btn);
+    });
+    $('dialogBox').style.display = 'flex';
+  }
+  $('launchBtn').addEventListener('click', () => {
+    if (!state) return;
+    try {
+      state.interp.guiHost.onToast = showToast;
+      state.interp.guiHost.onDialog = showDialog;
+      state.interp.guiHost.onContentChanged = () => renderGui();
+      guiActivity = ApkEmu.launchActivity(state);
+      $('phoneFrame').style.display = 'block';
+      renderGui();
+      log('アプリ画面を表示しました。ボタンや項目をタップできます。');
+    } catch (e) {
+      log('起動エラー: ' + e.message);
+      $('phoneFrame').style.display = 'block';
+      $('phoneScreen').innerHTML = '<p class="err" style="padding:18px">起動エラー: ' + esc(e.message) + '</p>';
+    }
+  });
+  $('phoneScreen').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-vid]');
+    if (!el || !state) return;
+    const view = guiRegistry.get(Number(el.dataset.vid));
+    if (!view) return;
+    if (el.dataset.edit) return; // EditTextは入力を優先
+    try {
+      ApkEmu.clickView(state.interp, view);
+      renderGui();
+    } catch (err) {
+      log('タップ実行エラー: ' + err.message);
+    }
+  });
+  $('phoneScreen').addEventListener('input', (e) => {
+    const el = e.target.closest('[data-edit]');
+    if (!el) return;
+    const view = guiRegistry.get(Number(el.dataset.vid));
+    if (view) view.gui.text = el.value;
   });
   $('fileInput').addEventListener('change', async (e) => {
     const file = e.target.files[0];
