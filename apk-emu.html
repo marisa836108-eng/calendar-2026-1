@@ -576,6 +576,7 @@ class Interpreter {
     this.initialized = new Set();
     this.steps = 0;
     this.maxSteps = 5000000;
+    this.callStack = [];
   }
   fieldKey(f) { return f.classDesc + '.' + f.name + ':' + f.type; }
   ensureClassInit(desc) {
@@ -651,9 +652,11 @@ class Interpreter {
     if (m) return this.execute(m, null, args);
     return this.stub(desc, name, protoDesc, null, args);
   }
-  invokeVirtual(receiver, name, protoDesc, args) {
+  invokeVirtual(receiver, name, protoDesc, args, ownerDesc) {
     if (receiver === null || receiver === undefined) {
-      throw new Error('NullPointerException: ' + name + protoDesc + ' を null に対して呼びました');
+      const owner = ownerDesc ? ownerDesc.replace(/^L|;$/g, '').replace(/\//g, '.') + '.' : '';
+      const caller = this.callStack.length ? '（呼び出し元: ' + this.callStack[this.callStack.length - 1] + '）' : '';
+      throw new Error('NullPointerException: ' + owner + name + protoDesc + ' を null に対して呼びました' + caller);
     }
     const desc = typeof receiver === 'string' ? 'Ljava/lang/String;' : receiver.__cls;
     const m = desc ? this.findMethod(desc, name, protoDesc) : null;
@@ -944,6 +947,22 @@ class Interpreter {
   }
 
   execute(method, receiver, args) {
+    const frame = (method.owner || '?').replace(/^L|;$/g, '').replace(/\//g, '.') +
+      '.' + method.name + method.proto.descriptor;
+    this.callStack.push(frame);
+    try {
+      return this.executeInner(method, receiver, args);
+    } catch (e) {
+      if (e && !e._emuStack) {
+        e._emuStack = this.callStack.slice(-6).join(' ← ');
+        e.message += ' [実行中: ' + e._emuStack + ']';
+      }
+      throw e;
+    } finally {
+      this.callStack.pop();
+    }
+  }
+  executeInner(method, receiver, args) {
     if (!method.codeOff) throw new Error('コードのないメソッドです: ' + method.name);
     const dv = this.dex.dv;
     const o = method.codeOff;
@@ -1183,7 +1202,7 @@ class Interpreter {
             let ret;
             if (isStaticCall) ret = this.invokeStatic(mref.classDesc, mref.name, mref.proto.descriptor, args);
             else if (kind === 0x70 || kind === 0x6f) ret = this.invokeDirect(mref.classDesc, mref.name, mref.proto.descriptor, receiver, args);
-            else ret = this.invokeVirtual(receiver, mref.name, mref.proto.descriptor, args);
+            else ret = this.invokeVirtual(receiver, mref.name, mref.proto.descriptor, args, mref.classDesc);
             if (mref.proto.returnType !== 'V') setResult(ret);
             next = pc + 3;
           } else if (op >= 0x7b && op <= 0x8f) { // unary / conversions (12x)
@@ -2265,6 +2284,7 @@ function launchActivity(state) {
   // constructor
   try { interp.invokeDirect(desc, '<init>', '()V', activity, []); } catch (e) {
     if (!/未対応API/.test(e.message)) throw e;
+    interp.log('注意: Activityコンストラクタで未対応APIのため初期化が途中で止まりました: ' + e.message);
   }
   interp.invokeVirtual(activity, 'onCreate', '(Landroid/os/Bundle;)V', [null]);
   if (!activity.guiActivity.contentView) {
@@ -2319,17 +2339,27 @@ globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, In
   function prettyDesc(d) {
     return d.replace(/^L|;$/g, '').replace(/\//g, '.');
   }
+  let loading = false;
   async function handleBytes(bytes, label) {
+    loading = true;
+    state = null;
+    guiActivity = null;
+    guiRegistry = new Map();
+    $('launchBtn').disabled = true;
+    $('phoneFrame').style.display = 'none';
     logEl.textContent = '';
     $('result').textContent = '';
     log('読み込み: ' + label + '（' + bytes.length + ' bytes）※端末内だけで処理し、送信しません');
     try {
       state = await ApkEmu.loadApk(bytes, log);
     } catch (e) {
+      loading = false;
       log('エラー: ' + e.message);
       $('summary').innerHTML = '<p class="err">' + esc(e.message) + '</p>';
       return;
     }
+    loading = false;
+    $('launchBtn').disabled = false;
     const m = state.manifest || {};
     $('summary').innerHTML =
       '<table>' +
@@ -2486,7 +2516,7 @@ globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, In
     $('dialogBox').style.display = 'flex';
   }
   $('launchBtn').addEventListener('click', () => {
-    if (!state) return;
+    if (!state || loading) { log('APK読み込み中です。完了してから起動してください。'); return; }
     try {
       state.interp.guiHost.onToast = showToast;
       state.interp.guiHost.onDialog = showDialog;
