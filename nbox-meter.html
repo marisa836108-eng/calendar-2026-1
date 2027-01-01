@@ -165,7 +165,25 @@ function clamp(v,a,b){return v<a?a:(v>b?b:v);}
 function lerp(a,b,t){return a+(b-a)*t;}
 
 /* ===== 音声（WebAudio合成） ===== */
+/*
+ * S07A 660cc 直列3気筒NA の作り込み。
+ * - 爆発はクランク2回転に3回（1.5次）。2回転周期のカスタム波形に
+ *   3/6/9次（爆発列）と2/4/5次（3気筒のうねり・不均等感）を混ぜる。
+ * - 低〜中回転では排気パルスを1発ずつスケジュールし、アイドルで
+ *   「ドッ、ドッ、ドッ」と粒立つ。高回転ではパルス層を引いて唸りに寄せる。
+ * - 排気（低域の膨らみ）／吸気ノイズ（開度連動）／CVTうなり（速度連動）を分離。
+ */
 var AC=null,eng=null,master=null;
+function makeNoiseBuffer(seconds){
+  var buf=AC.createBuffer(1,Math.max(1,Math.floor(AC.sampleRate*seconds)),AC.sampleRate);
+  var d=buf.getChannelData(0),last=0;
+  for(var i=0;i<d.length;i++){
+    var white=Math.random()*2-1;
+    last=(last+0.22*white)/1.22;          // 少し茶色寄りにして排気の厚みへ
+    d[i]=(white*0.55+last*1.5)*0.62;
+  }
+  return buf;
+}
 function ensureAudio(){
  try{
   if(AC){if(AC.state==='suspended')AC.resume();return;}
@@ -173,64 +191,239 @@ function ensureAudio(){
   if(!Ctx)return;
   AC=new Ctx();
   master=AC.createGain();master.gain.value=S.mute?0:0.9;master.connect(AC.destination);
-  // 3気筒エンジン: 爆発周波数のこぎり波＋1/2サブ＋排気ノイズ
-  var g=AC.createGain();g.gain.value=0;
-  var filt=AC.createBiquadFilter();filt.type='lowpass';filt.frequency.value=500;filt.Q.value=2.2;
-  var saw=AC.createOscillator();saw.type='sawtooth';saw.frequency.value=20;
-  var sub=AC.createOscillator();sub.type='sine';sub.frequency.value=10;
-  var subG=AC.createGain();subG.gain.value=0.9;
-  var sq=AC.createOscillator();sq.type='square';sq.frequency.value=40;
-  var sqG=AC.createGain();sqG.gain.value=0.22;
-  var nbuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);
-  var nd=nbuf.getChannelData(0);
-  for(var i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
-  var noise=AC.createBufferSource();noise.buffer=nbuf;noise.loop=true;
-  var bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=420;bp.Q.value=0.8;
-  var nG=AC.createGain();nG.gain.value=0.35;
-  saw.connect(filt);sq.connect(sqG);sqG.connect(filt);
-  noise.connect(bp);bp.connect(nG);nG.connect(filt);
-  filt.connect(g);g.connect(master);
-  sub.connect(subG);subG.connect(g);
-  saw.start();sub.start();sq.start();noise.start();
-  eng={g:g,filt:filt,saw:saw,sub:sub,sq:sq,bp:bp};
+
+  // エンジン全体を軽くコンプレッサーでまとめ、パルスの粒は残してピークだけ抑える
+  var bus=AC.createGain();bus.gain.value=0;
+  var comp=null;
+  if(AC.createDynamicsCompressor){
+    comp=AC.createDynamicsCompressor();
+    comp.threshold.value=-20;comp.knee.value=18;comp.ratio.value=5;
+    comp.attack.value=0.004;comp.release.value=0.16;
+    bus.connect(comp);comp.connect(master);
+  }else bus.connect(master);
+
+  var noiseBuf=makeNoiseBuffer(2);
+
+  /* --- 排気・燃焼層 --- */
+  var exhaustFilter=AC.createBiquadFilter();exhaustFilter.type='lowpass';
+  exhaustFilter.frequency.value=520;exhaustFilter.Q.value=1.15;
+  var exhaustShelf=AC.createBiquadFilter();exhaustShelf.type='lowshelf';
+  exhaustShelf.frequency.value=180;exhaustShelf.gain.value=5.5;
+  var exhaustGain=AC.createGain();exhaustGain.gain.value=0.9;
+  exhaustFilter.connect(exhaustShelf);exhaustShelf.connect(exhaustGain);exhaustGain.connect(bus);
+
+  // 2回転周期波形: 基本周波数=rpm/120。3次=爆発周波数(rpm*1.5/60)
+  var cycle=AC.createOscillator();
+  if(AC.createPeriodicWave){
+    var real=new Float32Array(28),imag=new Float32Array(28);
+    // [次数, 振幅] 3/6/9/12/15次=爆発列、2/4/5/7次=不均等なうねり
+    var harm=[[2,0.34],[3,1.00],[4,0.30],[5,0.20],[6,0.62],[7,0.13],[8,0.16],
+              [9,0.38],[10,0.10],[12,0.24],[15,0.14],[18,0.08],[21,0.045],[24,0.025]];
+    for(var hi=0;hi<harm.length;hi++)imag[harm[hi][0]]=harm[hi][1];
+    cycle.setPeriodicWave(AC.createPeriodicWave(real,imag));
+  }else cycle.type='sawtooth';
+  cycle.frequency.value=6;
+  var cycleGain=AC.createGain();cycleGain.gain.value=0.52;
+  cycle.connect(cycleGain);cycleGain.connect(exhaustFilter);
+
+  // 爆発周波数の芯（小さいスピーカーでも聞こえる帯域の倍音を担う）
+  var core=AC.createOscillator();core.type='sawtooth';core.frequency.value=18;
+  var coreGain=AC.createGain();coreGain.gain.value=0.30;
+  core.connect(coreGain);coreGain.connect(exhaustFilter);
+  var core2=AC.createOscillator();core2.type='square';core2.frequency.value=35;
+  var core2Gain=AC.createGain();core2Gain.gain.value=0.10;
+  core2.connect(core2Gain);core2Gain.connect(exhaustFilter);
+  // 低域の膨らみ（1次=クランク回転、体で感じるブルブル成分）
+  var sub=AC.createOscillator();sub.type='sine';sub.frequency.value=12;
+  var subGain=AC.createGain();subGain.gain.value=0.55;
+  sub.connect(subGain);subGain.connect(bus);
+
+  // 排気の息づかい（常時ノイズ、負荷で増える）
+  var exhNoise=AC.createBufferSource();exhNoise.buffer=noiseBuf;exhNoise.loop=true;
+  var exhBp=AC.createBiquadFilter();exhBp.type='bandpass';exhBp.frequency.value=340;exhBp.Q.value=0.65;
+  var exhNoiseGain=AC.createGain();exhNoiseGain.gain.value=0.10;
+  exhNoise.connect(exhBp);exhBp.connect(exhNoiseGain);exhNoiseGain.connect(exhaustFilter);
+
+  /* --- 吸気層: アクセル開度で増えるシュー/ゴー --- */
+  var intake=AC.createBufferSource();intake.buffer=noiseBuf;intake.loop=true;
+  intake.playbackRate.value=1.7;
+  var intakeHp=AC.createBiquadFilter();intakeHp.type='highpass';intakeHp.frequency.value=650;
+  var intakeBp=AC.createBiquadFilter();intakeBp.type='bandpass';intakeBp.frequency.value=1150;intakeBp.Q.value=0.55;
+  var intakeGain=AC.createGain();intakeGain.gain.value=0;
+  intake.connect(intakeHp);intakeHp.connect(intakeBp);intakeBp.connect(intakeGain);intakeGain.connect(bus);
+
+  /* --- CVTうなり: 速度と回転に追従する細い音 --- */
+  var cvt=AC.createOscillator();cvt.type='triangle';cvt.frequency.value=800;
+  var cvtBp=AC.createBiquadFilter();cvtBp.type='bandpass';cvtBp.frequency.value=1200;cvtBp.Q.value=7;
+  var cvtGain=AC.createGain();cvtGain.gain.value=0;
+  cvt.connect(cvtBp);cvtBp.connect(cvtGain);cvtGain.connect(bus);
+
+  /* --- 機械音: バルブ/チェーンの細かいざらつき --- */
+  var mech=AC.createBufferSource();mech.buffer=noiseBuf;mech.loop=true;mech.playbackRate.value=2.6;
+  var mechHp=AC.createBiquadFilter();mechHp.type='highpass';mechHp.frequency.value=2600;
+  var mechGain=AC.createGain();mechGain.gain.value=0;
+  mech.connect(mechHp);mechHp.connect(mechGain);mechGain.connect(bus);
+
+  cycle.start();core.start();core2.start();sub.start();
+  exhNoise.start();intake.start();cvt.start();mech.start();
+  eng={bus:bus,comp:comp,out:(comp||master),noiseBuf:noiseBuf,
+       cycle:cycle,cycleGain:cycleGain,core:core,coreGain:coreGain,core2:core2,core2Gain:core2Gain,
+       sub:sub,subGain:subGain,exhaustFilter:exhaustFilter,exhBp:exhBp,exhNoiseGain:exhNoiseGain,
+       intakeBp:intakeBp,intakeGain:intakeGain,cvt:cvt,cvtBp:cvtBp,cvtGain:cvtGain,mechGain:mechGain,
+       nextPuffAt:0,puffCount:0,params:{}};
  }catch(e){AC=null;eng=null;}
+}
+/* 排気パルス1発: 低いドッ＋中域の粒。小スピーカー向けに180〜420Hzの芯を持たせる */
+function scheduleExhaustPuff(at,strength,load,decel){
+  if(!AC||!eng)return;
+  var dur=0.085;
+  var src=AC.createBufferSource();src.buffer=eng.noiseBuf;
+  src.playbackRate.value=0.75+Math.random()*0.25;
+  var bp=AC.createBiquadFilter();bp.type='bandpass';
+  bp.frequency.value=(decel?210:260)+load*240+Math.random()*50;bp.Q.value=1.15;
+  var g=AC.createGain();
+  g.gain.setValueAtTime(0.0001,at);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002,strength),at+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001,at+dur);
+  src.connect(bp);bp.connect(g);g.connect(eng.out);
+  src.start(at,Math.random()*1.2);src.stop(at+dur+0.03);
+  var th=AC.createOscillator();th.type='sine';
+  th.frequency.setValueAtTime(88+load*36,at);
+  th.frequency.exponentialRampToValueAtTime(52,at+dur);
+  var tg=AC.createGain();
+  tg.gain.setValueAtTime(0.0001,at);
+  tg.gain.exponentialRampToValueAtTime(Math.max(0.0002,strength*0.85),at+0.010);
+  tg.gain.exponentialRampToValueAtTime(0.0001,at+dur+0.02);
+  th.connect(tg);tg.connect(eng.out);th.start(at);th.stop(at+dur+0.05);
 }
 function updateEngineAudio(){
   if(!AC||!eng)return;
   var t=AC.currentTime;
-  var firing=Math.max(8,S.rpm/60*1.5);           // 3気筒4ストローク爆発周波数
+  var rpm=Math.max(0,S.rpm);
+  var firing=Math.max(6,rpm/60*1.5);            // 3気筒4ストローク爆発周波数
   var on=(S.power==='running');
-  var load=S.accel;
-  var vol=on?clamp(0.05+S.rpm/8000*0.16+load*0.10,0,0.34):0;
-  eng.g.gain.setTargetAtTime(vol,t,0.05);
-  eng.saw.frequency.setTargetAtTime(firing,t,0.03);
-  eng.sq.frequency.setTargetAtTime(firing*2,t,0.03);
-  eng.sub.frequency.setTargetAtTime(firing/2,t,0.03);
-  eng.filt.frequency.setTargetAtTime(320+S.rpm*0.55+load*900,t,0.05);
-  eng.bp.frequency.setTargetAtTime(300+S.rpm*0.16,t,0.05);
+  var inGear=(S.shift==='D'||S.shift==='S'||S.shift==='L'||S.shift==='R');
+  var moving=Math.abs(S.speed)>2;
+  // 負荷: 開度主体。空吹かし(P/N)は軽く、走行中は速度分だけ上乗せ
+  var load=clamp(S.accel*(inGear?1:0.62)+(inGear?Math.abs(S.speed)/900:0),0,1);
+  // エンジンブレーキ: 走行中アクセルオフで回転が残っている状態
+  var decel=(on&&inGear&&moving&&S.accel<0.05&&rpm>950)?clamp((rpm-950)/2600,0,1):0;
+  var rpmNorm=clamp(rpm/7300,0,1);
+  // 主音量: アイドルでも粒が分かり、踏むほど太く大きく
+  var vol=on?clamp(0.115+rpmNorm*0.13+load*0.13-decel*0.035,0,0.38):0;
+  eng.bus.gain.setTargetAtTime(vol,t,0.045);
+
+  eng.cycle.frequency.setTargetAtTime(Math.max(3,rpm/120),t,0.028);
+  eng.core.frequency.setTargetAtTime(firing,t,0.028);
+  eng.core2.frequency.setTargetAtTime(firing*2,t,0.028);
+  eng.sub.frequency.setTargetAtTime(Math.max(6,rpm/60),t,0.03);
+  // 低回転は周期波形とパルス、高回転は芯の唸りへ
+  var pulseMix=clamp(1-(rpm-1500)/1700,0,1);    // 1500rpm以下で全開、3200で消える
+  eng.cycleGain.gain.setTargetAtTime(0.30+0.30*pulseMix,t,0.06);
+  eng.coreGain.gain.setTargetAtTime(0.20+0.22*(1-pulseMix)+load*0.10,t,0.06);
+  eng.core2Gain.gain.setTargetAtTime(0.06+load*0.09+decel*0.02,t,0.06);
+  eng.subGain.gain.setTargetAtTime(0.42+load*0.30-decel*0.10,t,0.06);
+  // 踏み込むと排気が開いて明るく太く、緩めると閉じて細く
+  eng.exhaustFilter.frequency.setTargetAtTime(
+    360+rpm*0.42+load*1250-decel*260,t,0.055);
+  eng.exhBp.frequency.setTargetAtTime(280+rpm*0.14+load*260,t,0.06);
+  eng.exhNoiseGain.gain.setTargetAtTime(0.055+load*0.16+decel*0.05,t,0.06);
+
+  /* 吸気: 開度の1.5乗で立ち上がり、回転で中心が上がる。エンブレ時は閉じる */
+  var intakeVol=on?clamp(Math.pow(S.accel,1.5)*(0.020+rpmNorm*0.15),0,0.145)*(1-decel*0.85):0;
+  eng.intakeGain.gain.setTargetAtTime(intakeVol,t,0.07);
+  eng.intakeBp.frequency.setTargetAtTime(780+rpm*0.24+load*650,t,0.07);
+
+  /* CVT: 走行中だけ、速度主体＋回転少し。負荷でわずかに強まる */
+  var cvtFreq=620+Math.abs(S.speed)*13.5+rpm*0.085;
+  var cvtVol=(on&&inGear&&moving)?clamp(0.003+Math.abs(S.speed)/6500+load*0.008,0,0.021):0;
+  eng.cvt.frequency.setTargetAtTime(cvtFreq,t,0.08);
+  eng.cvtBp.frequency.setTargetAtTime(cvtFreq,t,0.08);
+  eng.cvtGain.gain.setTargetAtTime(cvtVol,t,0.09);
+
+  eng.mechGain.gain.setTargetAtTime(on?0.004+rpmNorm*0.016:0,t,0.08);
+
+  /* 排気パルスのスケジュール（低〜中回転のみ） */
+  var puffStrength=0;
+  if(on&&rpm>420&&pulseMix>0.02){
+    var interval=60/(rpm*1.5);                  // 爆発間隔（秒）
+    if(eng.nextPuffAt<t||eng.nextPuffAt>t+0.25)eng.nextPuffAt=t+0.012;
+    var pattern=[1.00,0.80,0.92];               // 3気筒の不均等な粒
+    var guard=0;
+    while(eng.nextPuffAt<t+0.14&&guard<10){
+      var idx=eng.puffCount%3;
+      // エンブレ時は間引いてボボボと不規則に
+      var skip=decel>0.25&&((eng.puffCount*7)%5===3);
+      puffStrength=(0.125+load*0.24-decel*0.035)*pulseMix*pattern[idx];
+      if(!skip)scheduleExhaustPuff(eng.nextPuffAt,Math.max(0.015,puffStrength),load,decel>0.25);
+      eng.puffCount++;
+      eng.nextPuffAt+=interval*(1+(idx===1?0.035:-0.018)); // わずかな間隔の揺れ
+      guard++;
+    }
+  }else{
+    eng.nextPuffAt=0;
+  }
+  eng.params={rpm:rpm,firingHz:firing,cycleHz:rpm/120,load:load,decel:decel,
+    busGain:vol,pulseMix:pulseMix,puffStrength:puffStrength,
+    exhaustCutoff:360+rpm*0.42+load*1250-decel*260,
+    intakeGain:intakeVol,intakeHz:780+rpm*0.24+load*650,
+    cvtGain:cvtVol,cvtHz:cvtFreq,subHz:Math.max(6,rpm/60)};
 }
 function crankSound(dur){
   if(!AC)return;
   var t=AC.currentTime;
-  var o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(58,t);
-  o.frequency.linearRampToValueAtTime(74,t+dur);
-  var lfo=AC.createOscillator();lfo.type='square';lfo.frequency.value=8.5; // クランキングのリズム
-  var lfoG=AC.createGain();lfoG.gain.value=0.05;
-  var g=AC.createGain();g.gain.setValueAtTime(0.0001,t);
-  g.gain.exponentialRampToValueAtTime(0.11,t+0.05);
-  g.gain.setValueAtTime(0.11,t+dur-0.06);
-  g.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.05);
-  var f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=420;
-  o.connect(f);f.connect(g);g.connect(master);
-  lfo.connect(lfoG);lfoG.connect(g.gain);
-  o.start(t);lfo.start(t);o.stop(t+dur+0.1);lfo.stop(t+dur+0.1);
-  // スターターの「キュルキュル」高音成分
-  var o2=AC.createOscillator();o2.type='triangle';o2.frequency.setValueAtTime(620,t);
-  o2.frequency.linearRampToValueAtTime(780,t+dur);
-  var g2=AC.createGain();g2.gain.setValueAtTime(0.0001,t);
-  g2.gain.exponentialRampToValueAtTime(0.018,t+0.05);
-  g2.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.03);
-  o2.connect(g2);g2.connect(master);o2.start(t);o2.stop(t+dur+0.1);
+  var quick=dur<0.6;                            // アイドリングストップ再始動は短く速く
+  // スターターリレーのカチッ
+  var click=AC.createBufferSource();if(eng)click.buffer=eng.noiseBuf;
+  var clickF=AC.createBiquadFilter();clickF.type='highpass';clickF.frequency.value=1800;
+  var clickG=AC.createGain();
+  clickG.gain.setValueAtTime(0.10,t);
+  clickG.gain.exponentialRampToValueAtTime(0.0001,t+0.035);
+  click.connect(clickF);clickF.connect(clickG);clickG.connect(master);
+  click.start(t);click.stop(t+0.05);
+
+  // セルモーターのうなり（圧縮ごとに回転が落ちる揺れ付き）
+  var motor=AC.createOscillator();motor.type='sawtooth';
+  motor.frequency.setValueAtTime(quick?86:64,t);
+  motor.frequency.linearRampToValueAtTime(quick?128:96,t+dur);
+  var wob=AC.createOscillator();wob.type='sine';
+  wob.frequency.value=quick?11:7.5;              // 3気筒の圧縮リズム
+  var wobG=AC.createGain();wobG.gain.value=quick?13:10;
+  wob.connect(wobG);wobG.connect(motor.frequency);
+  var mf=AC.createBiquadFilter();mf.type='lowpass';mf.frequency.value=520;mf.Q.value=1.4;
+  var mg=AC.createGain();
+  mg.gain.setValueAtTime(0.0001,t);
+  mg.gain.exponentialRampToValueAtTime(0.105,t+0.045);
+  mg.gain.setValueAtTime(0.105,t+Math.max(0.05,dur-0.07));
+  mg.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.04);
+  motor.connect(mf);mf.connect(mg);mg.connect(master);
+  motor.start(t);wob.start(t);motor.stop(t+dur+0.08);wob.stop(t+dur+0.08);
+
+  // ギア噛み合いのキュルキュル
+  var whine=AC.createOscillator();whine.type='triangle';
+  whine.frequency.setValueAtTime(quick?760:600,t);
+  whine.frequency.linearRampToValueAtTime(quick?1120:860,t+dur);
+  var wg=AC.createGain();
+  wg.gain.setValueAtTime(0.0001,t);
+  wg.gain.exponentialRampToValueAtTime(0.020,t+0.05);
+  wg.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.02);
+  whine.connect(wg);wg.connect(master);whine.start(t);whine.stop(t+dur+0.06);
+
+  // 圧縮パルス: 3気筒らしく間隔の空いたドッ、ドッ
+  if(eng){
+    var step=quick?0.105:0.145,pattern=[1.00,0.82,0.93],n=0;
+    for(var at=t+0.055;at<t+dur-0.03;at+=step*(1+(n%3===1?0.05:-0.02))){
+      var src=AC.createBufferSource();src.buffer=eng.noiseBuf;src.playbackRate.value=0.65;
+      var bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=190;bp.Q.value=1.2;
+      var g=AC.createGain();
+      g.gain.setValueAtTime(0.0001,at);
+      g.gain.exponentialRampToValueAtTime(0.16*pattern[n%3],at+0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001,at+0.10);
+      src.connect(bp);bp.connect(g);g.connect(master);
+      src.start(at,Math.random());src.stop(at+0.13);
+      n++;
+    }
+  }
 }
 function beep(freq,dur,vol,type){
   if(!AC)return;
@@ -686,7 +879,8 @@ function frame(now){
 fitCanvas();
 requestAnimationFrame(frame);
 // 検証用フック
-window.__nbox={S:S,step:step,startEngine:startEngine,stopEngine:stopEngine,draw:draw};
+window.__nbox={S:S,step:step,startEngine:startEngine,stopEngine:stopEngine,draw:draw,
+  audioParams:function(){return eng?eng.params:null;}};
 </script>
 </body>
 </html>
