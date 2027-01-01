@@ -123,7 +123,7 @@ input[type=range]{width:100%;accent-color:var(--blue);height:34px}
       <div class="row" style="margin-top:8px">
         <button id="fuelBtn">給油する</button><button id="tripBtn">トリップリセット</button><button id="odoBtn">オド初期化</button>
       </div>
-      <p class="note">POWERを押して起動。DまたはBに入れてアクセルを踏むと、低速はEV走行、加速要求でエンジンが始動します。減速時は回生でCHG側へ針が振れます。</p>
+      <p class="note">POWERを押して起動。DまたはBに入れてアクセルを踏むと、低速はEV走行、加速要求でエンジンが始動します。減速時は回生でCHG側へ針が振れます。EV低速走行（約25km/h以下）では車両接近通報音が鳴り、停車・エンジン始動・高速では消えます。</p>
       <p class="note">キー操作: ↑/W アクセル、↓/S ブレーキ、Q/E ウィンカー、1/2/3 モード、Space POWER</p>
     </div>
   </section>
@@ -144,7 +144,7 @@ const MeterLogic = (() => {
       trip:0, avgFuel:21.4, rangeKm:512, outside:18,
       left:false,right:false,hazard:false,light:0,
       belt:false,door:false,parkBrake:false,muted:false,
-      distanceM:0, fuelUsedL:0, driveLabel:'停止', lampTest:false
+      distanceM:0, fuelUsedL:0, driveLabel:'停止', lampTest:false, approachAlert:false
     };
   }
   function pressPower(s){
@@ -155,6 +155,35 @@ const MeterLogic = (() => {
   function leftGaugeKind(s){return s.mode==='SPORT'?'tachometer':'hybrid';}
   function illumination(s){return s.mode==='SPORT'?'red':'blue';}
   function setMode(s,mode){if(['ECO','NORMAL','SPORT'].includes(mode))s.mode=mode;return s.mode;}
+  // Vehicle approach alert (車両接近通報): EV driving at low speed only.
+  // Sounds in D/B/R while moving, silent when stopped, engine running, or above ~25km/h.
+  function approachAlertOn(s){
+    return s.power==='ready' && !s.engineOn &&
+      (s.gear==='D'||s.gear==='B'||s.gear==='R') &&
+      s.speed>0.5 && s.speed<=25;
+  }
+  // Sound design parameters (pure, testable). Gains are deliberately modest.
+  function soundParams(s){
+    const moving=s.power==='ready' && s.speed>0.5 && (s.gear==='D'||s.gear==='B'||s.gear==='R');
+    // Motor whine: pitch follows road speed; regen lowers it slightly.
+    let motorFreq=200+s.speed*9+s.accel*90;
+    if(s.regen>0)motorFreq*=0.92;
+    motorFreq=clamp(motorFreq,160,1650);
+    let motorGain=moving?0.010+Math.min(0.020,s.speed*0.00035)+s.accel*0.016:0;
+    if(s.engineOn)motorGain*=0.32; // engine takes the foreground
+    if(s.regen>0)motorGain=Math.max(motorGain,moving?0.016:0);
+    // Approach alert: synthesized "hyuun" tone, pitch rises with speed,
+    // fades in just after moving off and out as it nears 25km/h.
+    const on=approachAlertOn(s);
+    const approachFreq=clamp(520+s.speed*28,520,1220);
+    let approachGain=0;
+    if(on){
+      const fadeIn=clamp((s.speed-0.5)/2.5,0,1);
+      const fadeOut=clamp((25-s.speed)/3,0,1);
+      approachGain=0.034*Math.min(fadeIn,fadeOut);
+    }
+    return {motorFreq,motorGain,approachOn:on,approachFreq,approachGain};
+  }
   function step(s,input,dt){
     dt=clamp(dt||0,0,0.1);
     input=input||{};
@@ -169,11 +198,11 @@ const MeterLogic = (() => {
       if(s.seqT>=1.3){s.power='ready';s.ready=true;s.sweep=0;s.lampTest=false;}
     }else if(s.power==='stopping'){
       s.seqT+=dt;s.sweep=0;s.lampTest=false;
-      s.speed=Math.max(0,s.speed-55*dt);s.rpm=Math.max(0,s.rpm-5000*dt);s.engineOn=false;s.evActive=false;s.powerFlow=0;
+      s.speed=Math.max(0,s.speed-55*dt);s.rpm=Math.max(0,s.rpm-5000*dt);s.engineOn=false;s.evActive=false;s.powerFlow=0;s.approachAlert=false;
       if(s.seqT>=0.45){s.power='off';}
       return s;
     }else if(s.power==='off'){
-      s.speed=Math.max(0,s.speed-45*dt);s.rpm=0;s.engineOn=false;s.evActive=false;s.powerFlow=0;s.regen=0;s.sweep=0;
+      s.speed=Math.max(0,s.speed-45*dt);s.rpm=0;s.engineOn=false;s.evActive=false;s.powerFlow=0;s.regen=0;s.sweep=0;s.approachAlert=false;
       return s;
     }
 
@@ -254,10 +283,11 @@ const MeterLogic = (() => {
       s.temp=clamp(s.temp-dt*0.0015,0.16,0.56);
     }
     s.rangeKm=Math.max(0,Math.round(s.fuel/100*45*s.avgFuel));
+    s.approachAlert=approachAlertOn(s);
     s.driveLabel=!s.ready?'起動中':s.evActive?'EV走行':s.engineOn?(movingGear?'エンジン＋モーター':'発電中'):'READY';
     return s;
   }
-  return {createState,pressPower,step,setMode,leftGaugeKind,illumination,clamp,SPEED_MAX:220,speedAngle:v=>-125+clamp(v,0,220)/220*250};
+  return {createState,pressPower,step,setMode,leftGaugeKind,illumination,clamp,approachAlertOn,soundParams,SPEED_MAX:220,speedAngle:v=>-125+clamp(v,0,220)/220*250};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=MeterLogic;
 
@@ -269,7 +299,7 @@ let savedOdo=null;
 try{savedOdo=parseFloat(localStorage.getItem('ct200h-meter-odo'));}catch(e){}
 const S=MeterLogic.createState(isFinite(savedOdo)?savedOdo:26100);
 const input={accel:0,brake:0};
-let audio=null,master=null,engineOsc=null,engineGain=null,lastBlink=0,blinkOn=false,lastSave=0;
+let audio=null,master=null,engineOsc=null,engineGain=null,motorOsc=null,motorOsc2=null,motorFilter=null,motorGain=null,approachOsc=null,approachOsc2=null,approachGain=null,lastBlink=0,blinkOn=false,lastSave=0;
 
 function ensureAudio(){
   if(audio||S.muted)return;
@@ -280,6 +310,24 @@ function ensureAudio(){
     const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=420;
     engineGain=audio.createGain();engineGain.gain.value=0;
     engineOsc.connect(f);f.connect(engineGain);engineGain.connect(master);engineOsc.start();
+    // Motor whine: sine fundamental + soft octave through a tracking lowpass.
+    motorOsc=audio.createOscillator();motorOsc.type='sine';motorOsc.frequency.value=220;
+    motorOsc2=audio.createOscillator();motorOsc2.type='triangle';motorOsc2.frequency.value=440;
+    const motor2Gain=audio.createGain();motor2Gain.gain.value=0.28;
+    motorFilter=audio.createBiquadFilter();motorFilter.type='lowpass';motorFilter.frequency.value=900;motorFilter.Q.value=2.2;
+    motorGain=audio.createGain();motorGain.gain.value=0;
+    motorOsc.connect(motorFilter);motorOsc2.connect(motor2Gain);motor2Gain.connect(motorFilter);
+    motorFilter.connect(motorGain);motorGain.connect(master);
+    motorOsc.start();motorOsc2.start();
+    // Approach alert: synthesized electronic tone with a faint harmonic (not a sampled recording).
+    approachOsc=audio.createOscillator();approachOsc.type='sine';approachOsc.frequency.value=620;
+    approachOsc2=audio.createOscillator();approachOsc2.type='sine';approachOsc2.frequency.value=1240;
+    const approach2Gain=audio.createGain();approach2Gain.gain.value=0.18;
+    const approachFilter=audio.createBiquadFilter();approachFilter.type='bandpass';approachFilter.frequency.value=900;approachFilter.Q.value=0.7;
+    approachGain=audio.createGain();approachGain.gain.value=0;
+    approachOsc.connect(approachFilter);approachOsc2.connect(approach2Gain);approach2Gain.connect(approachFilter);
+    approachFilter.connect(approachGain);approachGain.connect(master);
+    approachOsc.start();approachOsc2.start();
   }catch(e){audio=null;}
 }
 function tone(freq,t0,dur,type,vol){
@@ -518,6 +566,7 @@ function draw(){
   lamp('◀',W*.405,42,'#37d67a',(S.hazard||S.left)&&blinkOn);
   lamp('▶',W*.595,42,'#37d67a',(S.hazard||S.right)&&blinkOn);
   lamp('EV',W*.205,42,'#43e889',S.evActive||(S.evRequested&&S.ready&&!S.engineOn));
+  if(on){ctx.globalAlpha=S.approachAlert?1:0.15;text('🔊接近通報',W*.115,42,12,'#8fe3ff','center',700);ctx.globalAlpha=1;}
   lamp('≡D',W*.795,42,'#35b6ff',S.light>0);
   lamp('☀',W*.845,42,'#35b6ff',S.light===2);
   // warning lamps bottom
@@ -545,6 +594,14 @@ function frame(now){
     const target=(!S.muted&&S.engineOn)?0.018+S.rpm/5600*0.055:0;
     engineGain.gain.setTargetAtTime(target,audio.currentTime,0.08);
     engineOsc.frequency.setTargetAtTime(42+S.rpm/60*0.55,audio.currentTime,0.08);
+    const sp=MeterLogic.soundParams(S),t=audio.currentTime;
+    motorOsc.frequency.setTargetAtTime(sp.motorFreq,t,0.06);
+    motorOsc2.frequency.setTargetAtTime(sp.motorFreq*2,t,0.06);
+    motorFilter.frequency.setTargetAtTime(Math.min(4200,700+sp.motorFreq*1.7+S.accel*500),t,0.08);
+    motorGain.gain.setTargetAtTime(S.muted?0:sp.motorGain,t,0.09);
+    approachOsc.frequency.setTargetAtTime(sp.approachFreq,t,0.05);
+    approachOsc2.frequency.setTargetAtTime(sp.approachFreq*2,t,0.05);
+    approachGain.gain.setTargetAtTime(S.muted?0:sp.approachGain,t,0.09);
   }
   $('roState').textContent=S.power==='off'?'OFF':S.power==='starting'?'起動中':S.power==='stopping'?'OFF中':'READY';
   $('roSpeed').textContent=Math.round(S.speed)+' km/h';
