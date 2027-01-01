@@ -76,7 +76,7 @@
   .pedal { width:72px; font-size:15px; }
   #btnAccel { height:118px; background:rgba(24,140,80,.55); }
   #btnBrake { height:92px; background:rgba(200,40,40,.55); }
-  .small { width:56px; height:52px; font-size:13px; }
+  .small { width:52px; height:52px; font-size:11px; padding:2px; }
   .blink.on { background:rgba(255,170,0,.9); color:#222; }
   @media (max-width:640px) {
     #minimap { width:88px; height:88px; }
@@ -94,7 +94,7 @@
   <canvas id="game"></canvas>
 
   <div id="hud">
-    <div id="scoreBox">得点 <b id="scoreVal">100</b><br><span id="timeVal">0:00</span></div>
+    <div id="scoreBox">得点 <b id="scoreVal">100</b><br><span id="timeVal">0:00</span><br><span id="hevMini">READY・EV</span></div>
     <div id="limitSign">40</div>
     <div id="navi"><span id="naviArrow">⬆</span><span id="naviText">まっすぐ進んでください</span></div>
     <canvas id="minimap" width="236" height="236"></canvas>
@@ -114,7 +114,9 @@
       </div>
       <div class="tgroup">
         <button class="tbtn small blink" id="btnBlinkL">◀<br>指示</button>
+        <button class="tbtn small" id="btnMode">MODE<br>NORMAL</button>
         <button class="tbtn small" id="btnGear">ギア<br>D</button>
+        <button class="tbtn small" id="btnEv">EV<br>OFF</button>
         <button class="tbtn small" id="btnHorn">📣</button>
         <button class="tbtn small blink" id="btnBlinkR">指示<br>▶</button>
       </div>
@@ -129,9 +131,9 @@
     <div class="card">
       <a class="back" href="./">← アプリ一覧</a>
       <h1>🚗 教習ドライブシミュレーター</h1>
-      <p>信号・一時停止・ウィンカー・制限速度を守って一周する教習コース。70点以上で合格です。横画面推奨。</p>
+      <p>初代前期CT200hのHEV／e-CVTを再現。場内コースでS字・クランク・坂道・踏切・信号・一時停止を練習し、70点以上で合格です。横画面推奨。</p>
       <div class="modes">
-        <button class="mode sel" id="modeCourse"><b>🎓 教習コース</b><span>採点あり。指示に従ってゴールまで。赤信号・一時停止無視は大きな減点。</span></button>
+        <button class="mode sel" id="modeCourse"><b>🎓 場内教習コース</b><span>採点あり。S字、クランク、坂道、踏切、方向変換区画を巡ってゴール。</span></button>
         <button class="mode" id="modeFree"><b>🛣 フリードライブ</b><span>採点なし。信号と他車はあるので自由に練習できます。</span></button>
       </div>
       <div class="row"><label>画質</label>
@@ -151,8 +153,9 @@
       </div>
       <div class="keys">
         <b>↑/W</b> アクセル <b>↓/S</b> ブレーキ <b>←→/A D</b> ハンドル<br>
-        <b>Q</b>/<b>E</b> ウィンカー <b>X</b> ハザード <b>H</b> ホーン <b>R</b> ギアD/R切替<br>
-        <b>C</b> カメラ <b>L</b> ライト/昼夜 <b>Space</b> サイドブレーキ <b>P</b> ポーズ<br>
+        <b>Q</b>/<b>E</b> ウィンカー <b>X</b> ハザード <b>H</b> ホーン <b>R</b> ギア切替 <b>B</b> Bレンジ<br>
+        <b>M</b> ECO/NORMAL/SPORT <b>V</b> EVモード <b>C</b> カメラ <b>L</b> ライト/昼夜<br>
+        <b>Space</b> サイドブレーキ <b>P</b> ポーズ<br>
         ゲームパッド: 左スティック操舵、RTアクセル、LTブレーキ対応
       </div>
       <div class="row"><button class="btn primary" id="btnStart">エンジン始動 ▶</button></div>
@@ -241,7 +244,24 @@ function buildTrack() {
   /* スプライト配置（決定的な擬似乱数） */
   var seed = 12345;
   function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+  var totalSegs = segments.length;
   segments.forEach(function (s, i) {
+    var f = i / totalSegs;
+    /* 教習所らしい設備: コーン/ポール、校舎、駐車区画、踏切、看板 */
+    if ((f > 0.28 && f < 0.70) && i % 4 === 0) {
+      s.sprites.push({ type: 'cone', offset: -1.18 });
+      s.sprites.push({ type: 'cone', offset: 1.18 });
+    }
+    if ((f > 0.52 && f < 0.70) && i % 6 === 0) s.sprites.push({ type: 'pole', offset: (i % 12 === 0 ? -1.25 : 1.25) });
+    if (i === 6) s.sprites.push({ type: 'school', offset: -2.75, v: 0.2 });
+    if (i === 18) s.sprites.push({ type: 'school', offset: 2.85, v: 0.7 });
+    if (i === Math.floor(totalSegs * 0.86)) s.sprites.push({ type: 'parking', offset: -2.15, v: 1 });
+    if (i === Math.floor(totalSegs * 0.90)) s.sprites.push({ type: 'parking', offset: 2.15, v: 2 });
+    if (i === Math.floor(totalSegs * 0.716)) s.sprites.push({ type: 'crossing', offset: 1.32 });
+    if (i === Math.floor(totalSegs * 0.716) - 8) s.sprites.push({ type: 'crossingSign', offset: 1.28 });
+    if (i === 2) s.sprites.push({ type: 'gantry', offset: 0, v: 0 });
+    if (i === totalSegs - 8) s.sprites.push({ type: 'gantry', offset: 0, v: 1 });
+    if (i === Math.floor(totalSegs * 0.12)) s.sprites.push({ type: 'hillSign', offset: 1.28 });
     if (i % 5 === 0) s.sprites.push({ type: 'lamp', offset: -1.35 });
     if (i % 5 === 2) s.sprites.push({ type: 'lamp', offset: 1.35 });
     if (i % 3 === 0 && rnd() < 0.75) s.sprites.push({ type: rnd() < 0.55 ? 'tree' : 'building', offset: (rnd() < 0.5 ? -1 : 1) * (1.9 + rnd() * 1.6), v: rnd() });
@@ -257,21 +277,29 @@ function DriveSim(mode) {
   var N = this.segments.length;
   /* 信号・一時停止・指示・制限速度の配置 */
   this.lights = [
-    { seg: Math.floor(N * 0.20), offset: 0 },
-    { seg: Math.floor(N * 0.55), offset: 5 },
-    { seg: Math.floor(N * 0.82), offset: 9 }
+    { seg: Math.floor(N * 0.255), offset: 0 },
+    { seg: Math.floor(N * 0.49), offset: 5 },
+    { seg: Math.floor(N * 0.835), offset: 9 }
   ];
   this.stopSeg = Math.floor(N * 0.38);
+  this.crossingSeg = Math.floor(N * 0.716);
+  this.hillStartSeg = Math.floor(N * 0.12);
+  this.hillEndSeg = Math.floor(N * 0.19);
   this.checkpoints = [
-    { seg: 0, text: 'まっすぐ進んでください', arrow: '⬆' },
-    { seg: Math.floor(N * 0.10), text: '次のカーブを左へ（ウィンカー）', arrow: '⬅' },
-    { seg: Math.floor(N * 0.17), text: '信号があります。青で進んでください', arrow: '🚦' },
-    { seg: Math.floor(N * 0.30), text: '次のカーブを右へ（ウィンカー）', arrow: '➡' },
-    { seg: Math.floor(N * 0.35), text: '一時停止標識です。止まってください', arrow: '🛑' },
-    { seg: Math.floor(N * 0.48), text: '次のカーブを左へ（ウィンカー）', arrow: '⬅' },
-    { seg: Math.floor(N * 0.65), text: '制限速度30km/h区間です', arrow: '⚠' },
-    { seg: Math.floor(N * 0.74), text: '次のカーブを右へ（ウィンカー）', arrow: '➡' },
-    { seg: Math.floor(N * 0.90), text: 'まもなくゴールです', arrow: '🏁' }
+    { seg: 0, text: '発進してください。安全確認をしてから進みます', arrow: '⬆' },
+    { seg: Math.floor(N * 0.055), text: '次の交差点を左折します。左ウィンカー', arrow: '⬅' },
+    { seg: Math.floor(N * 0.12), text: '坂道です。坂道発進では後退に注意', arrow: '⛰' },
+    { seg: Math.floor(N * 0.17), text: '次の交差点を右折します。右ウィンカー', arrow: '➡' },
+    { seg: Math.floor(N * 0.23), text: '信号交差点です。青信号で進んでください', arrow: '🚦' },
+    { seg: Math.floor(N * 0.29), text: 'S字カーブに入ります。速度を落として', arrow: '〰' },
+    { seg: Math.floor(N * 0.35), text: '一時停止です。停止線で止まって安全確認', arrow: '🛑' },
+    { seg: Math.floor(N * 0.46), text: '信号交差点です。歩行者に注意', arrow: '🚦' },
+    { seg: Math.floor(N * 0.52), text: 'クランクです。ポールに当たらないよう徐行', arrow: '⌐' },
+    { seg: Math.floor(N * 0.63), text: 'クランクを抜けたら右へ進みます', arrow: '➡' },
+    { seg: Math.floor(N * 0.69), text: '踏切です。一時停止して左右確認', arrow: '🚧' },
+    { seg: Math.floor(N * 0.80), text: '信号交差点です。青で進んでください', arrow: '🚦' },
+    { seg: Math.floor(N * 0.86), text: '方向変換・縦列駐車区画です。徐行して確認', arrow: '🅿' },
+    { seg: Math.floor(N * 0.93), text: 'まもなくゴールです。停止位置で止まります', arrow: '🏁' }
   ];
   /* ウィンカー必須カーブ区間（開始セグメントと方向） */
   this.turnZones = [];
@@ -286,9 +314,10 @@ function DriveSim(mode) {
 }
 DriveSim.prototype.speedLimitAt = function (segIdx) {
   var N = this.segments.length, f = segIdx / N;
-  if (f > 0.63 && f < 0.78) return 30;
-  if (f > 0.25 && f < 0.45) return 50;
-  return 40;
+  if (f > 0.84 && f < 0.94) return 10;
+  if ((f > 0.28 && f < 0.48) || (f > 0.51 && f < 0.70)) return 20;
+  if (f > 0.20 && f < 0.28) return 40;
+  return 30;
 };
 DriveSim.prototype.lightState = function (light, time) {
   var t = ((time + light.offset) % 14 + 14) % 14;
@@ -303,35 +332,64 @@ DriveSim.prototype.reset = function () {
   this.finished = false; this.finishTime = 0;
   this._speedingTimer = 0; this._speedingCd = 0; this._offroadCd = 0; this._crashCd = 0;
   this._stoppedAtStop = false; this._stopChecked = false;
+  this._stoppedAtCrossing = false; this._crossingChecked = false;
+  this._hillMaxPos = 0; this._hillRollbackChecked = false;
+  /* HEV / e-CVT 状態 */
+  this.soc = 62; this.engineOn = false; this.ready = true;
+  this.driveMode = 'NORMAL'; this.evMode = false;
+  this.rpmValue = 0; this.motorPower = 0; this.enginePower = 0;
+  this.regenPower = 0; this.systemPower = 0; this.evLamp = true;
+  this._chargeMode = false; this._throttleFiltered = 0;
+  this.fuelUsed = 0; this.distanceKm = 0; this.fuelRate = 0;
+  this._rearCrashCd = 0;
   this.lights.forEach(function (l) { l.checked = false; });
   this.turnZones.forEach(function (z) { z.checked = false; z.seen = false; });
-  /* AI車両 */
+  /* AI車両（教習車含む） */
   this.cars = [];
   var lanes = [-0.45, 0.45];
   for (var i = 0; i < 16; i++) {
     var seg = 40 + i * 26 + (i % 3) * 5;
     if (seg >= this.segments.length - 10) break;
+    var target = MAX_SPEED * (0.22 + (i % 4) * 0.035);
     this.cars.push({
-      z: seg * SEG_LEN, offset: lanes[i % 2], speed: MAX_SPEED * (0.30 + (i % 4) * 0.05),
-      color: ['#3a6fd8', '#e8e8e8', '#888f99', '#2e9e5b', '#f2b134', '#7a4fd0'][i % 6],
-      w: 0.62
+      z: seg * SEG_LEN, offset: lanes[i % 2], targetOffset: lanes[i % 2],
+      speed: target, targetSpeed: target,
+      color: i % 4 === 0 ? '#f4f6f8' : ['#3a6fd8', '#e8e8e8', '#888f99', '#2e9e5b', '#f2b134', '#7a4fd0'][i % 6],
+      w: 0.62, school: i % 4 === 0, kind: i % 3
     });
   }
 };
 DriveSim.prototype.kmh = function () { return Math.abs(this.speed) / MAX_SPEED * MAX_KMH; };
-DriveSim.prototype.rpm = function () {
-  if (this.gear === 'P' || this.gear === 'N') return 800 + (this._throttle || 0) * 2600;
-  var k = this.kmh();
-  var gearRatio = [0, 28, 48, 72, 100, 140];
-  var g = this.gearNum();
-  var lo = g <= 1 ? 0 : gearRatio[g - 1], hi = gearRatio[g] || 140;
-  var f = clamp((k - lo) / Math.max(1, hi - lo), 0, 1);
-  return 900 + f * 5200 + (this._throttle || 0) * 500;
+DriveSim.prototype.rpm = function () { return this.rpmValue || 0; };
+DriveSim.prototype.gearNum = function () { return this.gear === 'D' || this.gear === 'B' ? 'eCVT' : 0; };
+DriveSim.prototype.cycleDriveMode = function () {
+  this.driveMode = this.driveMode === 'ECO' ? 'NORMAL' : this.driveMode === 'NORMAL' ? 'SPORT' : 'ECO';
+  if (this.driveMode === 'SPORT') this.evMode = false;
+  return this.driveMode;
 };
-DriveSim.prototype.gearNum = function () {
-  if (this.gear !== 'D') return 0;
-  var k = this.kmh();
-  return k < 28 ? 1 : k < 48 ? 2 : k < 72 ? 3 : k < 100 ? 4 : 5;
+DriveSim.prototype.toggleEvMode = function () {
+  if (!this.evMode && (this.soc < 28 || this.kmh() > 45)) return false;
+  this.evMode = !this.evMode;
+  if (this.evMode && this.driveMode === 'SPORT') this.driveMode = 'NORMAL';
+  return true;
+};
+DriveSim.prototype.cycleGear = function () {
+  var order = ['D', 'B', 'N', 'R', 'P'];
+  var next = order[(order.indexOf(this.gear) + 1) % order.length];
+  if (this.kmh() > 3) {
+    if (this.gear === 'D') next = 'B';
+    else if (this.gear === 'B') next = 'D';
+    else return false;
+  }
+  this.gear = next;
+  return true;
+};
+DriveSim.prototype.avgFuelEconomy = function () {
+  return this.fuelUsed > 0.0005 ? this.distanceKm / this.fuelUsed : 0;
+};
+DriveSim.prototype.instantFuelEconomy = function () {
+  if (!this.engineOn) return 99.9;
+  return this.fuelRate > 0 ? clamp(this.kmh() / this.fuelRate, 0, 99.9) : 99.9;
 };
 DriveSim.prototype.deduct = function (points, label) {
   if (this.mode !== 'course' || this.finished) return;
@@ -348,27 +406,67 @@ DriveSim.prototype.update = function (dt, input) {
   if (this.finished) return;
   dt = Math.min(dt, 0.05);
   this.time += dt;
-  this._throttle = input.throttle || 0;
   var seg = this.playerSegment();
   var speedPct = Math.abs(this.speed) / MAX_SPEED;
   var startPosition = this.position;
-
-  /* ハンドル（戻りあり） */
   var steerTarget = clamp(input.steer || 0, -1, 1);
   var steerRate = steerTarget !== 0 ? 5.5 : 4.0;
   this.steerAngle += clamp(steerTarget - this.steerAngle, -steerRate * dt, steerRate * dt);
 
-  /* 加減速 */
+  /* HEV / e-CVT: アクセル応答、EV走行、エンジン始動判定 */
+  var rawThrottle = clamp(input.throttle || 0, 0, 1);
+  var response = this.driveMode === 'SPORT' ? 7.5 : this.driveMode === 'ECO' ? 2.4 : 4.2;
+  this._throttleFiltered += clamp(rawThrottle - this._throttleFiltered, -response * dt, response * dt);
+  var throttle = this.driveMode === 'ECO' ? Math.pow(this._throttleFiltered, 1.35) : this._throttleFiltered;
+  this._throttle = throttle;
+  var kmhNow = this.kmh();
+  if (this.soc < 35) this._chargeMode = true;
+  if (this.soc > 56) this._chargeMode = false;
+  var wantEngine = false;
+  if (this._chargeMode) wantEngine = true;
+  else if (this.gear === 'P' || this.gear === 'N') wantEngine = this.soc < 42;
+  else if (this.evMode && this.soc > 26 && kmhNow < 48 && throttle < 0.72) wantEngine = false;
+  else if (this.driveMode === 'SPORT') wantEngine = throttle > 0.22 || kmhNow > 16;
+  else if (this.driveMode === 'ECO') wantEngine = throttle > 0.58 || kmhNow > 42;
+  else wantEngine = throttle > 0.42 || kmhNow > 30;
+  if (kmhNow > 58 && throttle > 0.08) wantEngine = true;
+  if (this.evMode && (this.soc <= 24 || kmhNow >= 52 || throttle >= 0.85)) this.evMode = false;
+  this.engineOn = wantEngine;
+  this.evLamp = !this.engineOn && (this.gear === 'D' || this.gear === 'B' || this.gear === 'R');
+  /* e-CVTラバーバンド: 回転が先に上がり、速度が追いつく。速度と回転は比例しない */
+  var rpmTarget = 0;
+  if (this.engineOn) {
+    rpmTarget = 1050 + throttle * (this.driveMode === 'SPORT' ? 3900 : 3300) + kmhNow * 11;
+    if (this._chargeMode && kmhNow < 3) rpmTarget = Math.max(rpmTarget, 1750);
+    if (this.gear === 'B' && kmhNow > 18 && throttle < 0.1) rpmTarget = Math.max(rpmTarget, 2300 + kmhNow * 18);
+    rpmTarget = clamp(rpmTarget, 950, 5200);
+  }
+  var rpmRate = rpmTarget > this.rpmValue ? 5600 : 2600;
+  this.rpmValue += clamp(rpmTarget - this.rpmValue, -rpmRate * dt, rpmRate * dt);
+  if (!this.engineOn && this.rpmValue < 30) this.rpmValue = 0;
+
+  /* 加減速: 低速はモータートルク、エンジン始動で出力追加。変速ショックなし */
   var accel = 0;
-  if (this.gear === 'D') accel = (input.throttle || 0) * MAX_SPEED * 0.34;
-  else if (this.gear === 'R') accel = -(input.throttle || 0) * MAX_SPEED * 0.10;
+  var modePower = this.driveMode === 'SPORT' ? 0.22 : this.driveMode === 'ECO' ? 0.12 : 0.16;
+  var speedTaper = clamp(1 - Math.abs(this.speed) / (MAX_SPEED * 0.98), 0.12, 1);
+  if (this.gear === 'D' || this.gear === 'B') {
+    accel = throttle * MAX_SPEED * modePower * speedTaper;
+    if (!this.engineOn) accel *= kmhNow < 35 ? 0.92 : 0.62;
+  } else if (this.gear === 'R') accel = -throttle * MAX_SPEED * 0.10;
   var brake = (input.brake || 0) * MAX_SPEED * 0.55;
-  var drag = this.speed * 0.16 + Math.sign(this.speed) * MAX_SPEED * 0.010;
-  if (Math.abs(this.speed) < MAX_SPEED * 0.012 && !input.throttle) drag = this.speed * 4;
+  var drag = this.speed * 0.20 + Math.sign(this.speed) * MAX_SPEED * 0.010;
+  if (Math.abs(this.speed) < MAX_SPEED * 0.012 && !throttle) drag = this.speed * 4;
   this.speed += accel * dt;
+  /* 回生ブレーキ: アクセルOFFで弱く、Bレンジで強く、ブレーキでも回生 */
+  var regenDecel = 0;
+  if ((this.gear === 'D' || this.gear === 'B') && this.speed > 0) {
+    if (throttle < 0.04) regenDecel += MAX_SPEED * (this.gear === 'B' ? 0.055 : 0.022);
+    regenDecel += (input.brake || 0) * MAX_SPEED * 0.10;
+    this.speed = Math.max(0, this.speed - regenDecel * dt);
+  }
   if (this.speed > 0) this.speed = Math.max(0, this.speed - brake * dt);
   else if (this.speed < 0) this.speed = Math.min(0, this.speed + brake * dt);
-  this.speed -= drag * dt * (input.throttle ? 0.35 : 1);
+  this.speed -= drag * dt * (throttle ? 0.35 : 1);
   if (input.handbrake) this.speed -= this.speed * Math.min(1, 3.2 * dt);
   var offroad = Math.abs(this.playerX) > 1.02;
   if (offroad && Math.abs(this.speed) > MAX_SPEED * 0.22) {
@@ -376,20 +474,97 @@ DriveSim.prototype.update = function (dt, input) {
   }
   this.speed = clamp(this.speed, -MAX_SPEED * 0.18, MAX_SPEED);
 
+  /* 出力・SOC・燃料 */
+  this.regenPower = regenDecel > 0 && kmhNow > 2 ? clamp(regenDecel / MAX_SPEED * 115 * clamp(kmhNow / 45, 0.15, 1), 0, 32) : 0;
+  this.motorPower = this.regenPower > 0.5 ? -this.regenPower :
+    clamp(throttle * (this.engineOn ? 24 : 42) * clamp(1 - kmhNow / 130, 0.25, 1), 0, 48);
+  this.enginePower = this.engineOn ? clamp(8 + throttle * 52 + (this._chargeMode ? 14 : 0), 0, 73) : 0;
+  if (this.motorPower > 0) this.soc -= this.motorPower * dt * 0.010;
+  if (this.regenPower > 0) this.soc += this.regenPower * dt * 0.045;
+  if (this.engineOn && (this._chargeMode || this.gear === 'P' || this.gear === 'N')) this.soc += dt * 0.42;
+  else if (this.engineOn && throttle < 0.25) this.soc += dt * 0.06;
+  this.soc = clamp(this.soc, 12, 92);
+  this.systemPower = this.regenPower > 1 ? -clamp(this.regenPower / 28, 0.15, 1) :
+    clamp(throttle * (this.driveMode === 'SPORT' ? 1.12 : 0.92) + kmhNow / 260, 0, 1);
+  this.distanceKm += kmhNow * dt / 3600;
+  this.fuelRate = this.engineOn ? 0.45 + throttle * 5.6 + this.rpmValue / 5200 * 1.4 : 0;
+  this.fuelUsed += this.fuelRate * dt / 3600;
+
   /* 横移動＋カーブの遠心力 */
   var dx = dt * 2.1 * speedPct;
   this.playerX += dx * this.steerAngle * (this.speed < 0 ? -1 : 1);
   this.playerX -= dx * speedPct * seg.curve * 0.32;
   this.playerX = clamp(this.playerX, -2.4, 2.4);
-
   this.position += this.speed * dt;
   if (this.position < 0) this.position = 0;
 
-  /* AI車両 */
+  /* AI車両: 前方車両/自車へ追従し、貫通しない。必要なら車線変更回避 */
+  this._rearCrashCd -= dt;
+  var wrapDz = function (dz, len) {
+    dz = ((dz % len) + len) % len;
+    return dz > len / 2 ? dz - len : dz;
+  };
   for (var i = 0; i < this.cars.length; i++) {
     var car = this.cars[i];
+    var desired = car.targetSpeed;
+    var leaderGap = Infinity, leaderSpeed = 0, leaderIsPlayer = false;
+    var dzPlayer = wrapDz(this.position - car.z, this.trackLength);
+    if (dzPlayer > 0 && dzPlayer < SEG_LEN * 10 && overlap(car.offset, car.w, this.playerX, 0.52, 0.86)) {
+      leaderGap = dzPlayer; leaderSpeed = Math.max(0, this.speed); leaderIsPlayer = true;
+    }
+    for (var q = 0; q < this.cars.length; q++) {
+      if (q === i) continue;
+      var other = this.cars[q];
+      var dzOther = wrapDz(other.z - car.z, this.trackLength);
+      if (dzOther > 0 && dzOther < leaderGap && overlap(car.offset, car.w, other.offset, other.w, 0.86)) {
+        leaderGap = dzOther; leaderSpeed = Math.max(0, other.speed); leaderIsPlayer = false;
+      }
+    }
+    if (leaderGap < SEG_LEN * 9) {
+      var safeGap = SEG_LEN * 2.15;
+      var follow = leaderSpeed + clamp((leaderGap - safeGap) * 0.55, -MAX_SPEED * 0.42, MAX_SPEED * 0.18);
+      desired = Math.min(desired, Math.max(0, follow));
+      /* 十分手前で隣車線が空いていれば回避。近すぎる場合は停止優先 */
+      if (leaderIsPlayer && leaderGap > SEG_LEN * 4.2 && leaderGap < SEG_LEN * 8 && this.kmh() < 18) {
+        var alt = car.offset < 0 ? 0.45 : -0.45, clear = true;
+        for (var r2 = 0; r2 < this.cars.length; r2++) {
+          if (r2 === i) continue;
+          var dzAlt = wrapDz(this.cars[r2].z - car.z, this.trackLength);
+          if (Math.abs(dzAlt) < SEG_LEN * 4 && overlap(alt, car.w, this.cars[r2].offset, this.cars[r2].w, 0.9)) clear = false;
+        }
+        if (clear && !overlap(alt, car.w, this.playerX, 0.52, 0.9)) car.targetOffset = alt;
+      }
+    }
+    var accelLimit = desired > car.speed ? MAX_SPEED * 0.16 : MAX_SPEED * 0.52;
+    car.speed += clamp(desired - car.speed, -accelLimit * dt, accelLimit * dt);
+    car.speed = Math.max(0, car.speed);
+    car.offset += clamp((car.targetOffset || car.offset) - car.offset, -0.55 * dt, 0.55 * dt);
     car.z += car.speed * dt;
     if (car.z >= this.trackLength) car.z -= this.trackLength;
+    /* 最終クランプ: 自車/他車の手前で止め、絶対に貫通させない */
+    var minGap = SEG_LEN * 2.05;
+    var dzAfter = wrapDz(this.position - car.z, this.trackLength);
+    if (dzAfter > -SEG_LEN && dzAfter < minGap && overlap(car.offset, car.w, this.playerX, 0.52, 0.86)) {
+      var closing = car.speed - Math.max(0, this.speed);
+      car.z = this.position - minGap;
+      if (car.z < 0) car.z += this.trackLength;
+      car.speed = Math.min(car.speed, Math.max(0, this.speed));
+      if (closing > MAX_SPEED * 0.10 && this._rearCrashCd <= 0) {
+        this.events.push({ type: 'rearCrash', label: '後方から追突されました' });
+        this.speed += MAX_SPEED * 0.035;
+        this._rearCrashCd = 4;
+      }
+    }
+    for (var q2 = 0; q2 < this.cars.length; q2++) {
+      if (q2 === i) continue;
+      var o2 = this.cars[q2];
+      var dz2 = wrapDz(o2.z - car.z, this.trackLength);
+      if (dz2 > -SEG_LEN && dz2 < minGap && overlap(car.offset, car.w, o2.offset, o2.w, 0.86)) {
+        car.z = o2.z - minGap;
+        if (car.z < 0) car.z += this.trackLength;
+        car.speed = Math.min(car.speed, Math.max(0, o2.speed));
+      }
+    }
   }
 
   var segIdx = seg.index;
@@ -418,13 +593,15 @@ DriveSim.prototype.update = function (dt, input) {
   for (var j = 0; j < this.cars.length; j++) {
     var c2 = this.cars[j];
     var dz = c2.z - this.position;
-    if (dz > -SEG_LEN * 0.7 && dz < SEG_LEN * 0.7 && overlap(this.playerX, 0.52, c2.offset, c2.w, 0.72)) {
+    if (dz > this.trackLength / 2) dz -= this.trackLength;
+    if (dz < -this.trackLength / 2) dz += this.trackLength;
+    if (dz > -SEG_LEN * 1.4 && dz < SEG_LEN * 1.55 && overlap(this.playerX, 0.52, c2.offset, c2.w, 0.72)) {
       if (Math.abs(this.speed) > c2.speed * 0.6 && this._crashCd <= 0) {
         this.deduct(10, '他車と接触');
         this.events.push({ type: 'crash' });
         this._crashCd = 4;
       }
-      if (this.speed > c2.speed) this.speed = c2.speed * 0.92;
+      if (dz > 0 && this.speed > c2.speed) this.speed = c2.speed * 0.92;
     }
   }
 
@@ -466,6 +643,25 @@ DriveSim.prototype.update = function (dt, input) {
     else this.events.push({ type: 'good', label: '一時停止OK' });
   }
 
+  /* 踏切一時停止 */
+  var crossingZ = this.crossingSeg * SEG_LEN;
+  if (this.position > crossingZ - SEG_LEN * 18 && this.position < crossingZ && kmh < 1.5) {
+    this._stoppedAtCrossing = true;
+  }
+  if (!this._crossingChecked && startPosition < crossingZ && this.position >= crossingZ) {
+    this._crossingChecked = true;
+    if (!this._stoppedAtCrossing) this.deduct(10, '踏切一時停止無視');
+    else this.events.push({ type: 'good', label: '踏切一時停止・安全確認OK' });
+  }
+  /* 坂道後退 */
+  if (segIdx >= this.hillStartSeg && segIdx <= this.hillEndSeg) {
+    this._hillMaxPos = Math.max(this._hillMaxPos || 0, this.position);
+    if (!this._hillRollbackChecked && this._hillMaxPos - this.position > SEG_LEN * 0.55 && this.gear !== 'R') {
+      this._hillRollbackChecked = true;
+      this.deduct(5, '坂道で後退');
+    }
+  }
+
   /* ゴール / ループ */
   if (this.mode === 'course') {
     if (this.position >= this.trackLength - SEG_LEN * 6) {
@@ -478,6 +674,8 @@ DriveSim.prototype.update = function (dt, input) {
     this.lights.forEach(function (l) { l.checked = false; });
     this.turnZones.forEach(function (z) { z.checked = false; z.seen = false; });
     this._stopChecked = false; this._stoppedAtStop = false;
+    this._crossingChecked = false; this._stoppedAtCrossing = false;
+    this._hillMaxPos = 0; this._hillRollbackChecked = false;
   }
 };
 DriveSim.prototype.currentInstruction = function () {
@@ -489,7 +687,7 @@ DriveSim.prototype.currentInstruction = function () {
   return cur;
 };
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { DriveSim: DriveSim, SEG_LEN: SEG_LEN, MAX_SPEED: MAX_SPEED };
+  module.exports = { DriveSim: DriveSim, SEG_LEN: SEG_LEN, MAX_SPEED: MAX_SPEED, buildTrack: buildTrack };
 }
 
 /* ============================================================
@@ -501,7 +699,7 @@ if (typeof document !== 'undefined') (function () {
   var W = 0, H = 0, quality = 'std', soundOn = true, mode = 'course';
   var bodyColor = '#f2f3f5';
   var sim = null, running = false, paused = false, lastTs = 0;
-  var cameraMode = 0; /* 0後方 1ボンネット 2俯瞰 */
+  var cameraMode = 0; /* 0後ろ斜め上 1後方 2ボンネット 3俯瞰 */
   var night = 0; /* 0昼 1夕方 2夜 */
   var lightsOn = false;
   var input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -569,8 +767,10 @@ if (typeof document !== 'undefined') (function () {
   $('btnBlinkL').addEventListener('click', function () { setBlinker(-1); });
   $('btnBlinkR').addEventListener('click', function () { setBlinker(1); });
   $('btnGear').addEventListener('click', toggleGear);
+  $('btnMode').addEventListener('click', cycleDriveModeUi);
+  $('btnEv').addEventListener('click', toggleEvUi);
   $('btnHorn').addEventListener('click', horn);
-  $('btnCamera').addEventListener('click', function () { cameraMode = (cameraMode + 1) % 3; });
+  $('btnCamera').addEventListener('click', function () { cameraMode = (cameraMode + 1) % 4; });
   $('btnLight').addEventListener('click', cycleLight);
   $('btnPause').addEventListener('click', pauseGame);
   function setBlinker(dir) {
@@ -583,12 +783,32 @@ if (typeof document !== 'undefined') (function () {
     $('btnBlinkL').classList.toggle('on', !!sim && (sim.blinker < 0 || sim.hazard));
     $('btnBlinkR').classList.toggle('on', !!sim && (sim.blinker > 0 || sim.hazard));
   }
+  function updateHevButtons() {
+    if (!sim) return;
+    $('btnGear').innerHTML = 'ギア<br>' + sim.gear;
+    $('btnMode').innerHTML = 'MODE<br>' + sim.driveMode;
+    $('btnMode').classList.toggle('on', sim.driveMode === 'SPORT');
+    $('btnEv').innerHTML = 'EV<br>' + (sim.evMode ? 'ON' : 'OFF');
+    $('btnEv').classList.toggle('on', sim.evMode);
+  }
   function toggleGear() {
     if (!sim) return;
-    if (sim.kmh() > 3) { popup('停車してからギアを変えてください', true); return; }
-    sim.gear = sim.gear === 'D' ? 'R' : 'D';
-    $('btnGear').innerHTML = 'ギア<br>' + sim.gear;
+    if (!sim.cycleGear()) { popup('停車してからギアを変えてください', true); return; }
+    updateHevButtons();
     beep(sim.gear === 'R' ? 880 : 660, 0.12, 'sine', 0.08);
+    popup('ギア ' + sim.gear + (sim.gear === 'B' ? '（強い回生ブレーキ）' : ''), true);
+  }
+  function cycleDriveModeUi() {
+    if (!sim) return;
+    sim.cycleDriveMode(); updateHevButtons();
+    popup('ドライブモード ' + sim.driveMode, true);
+    beep(sim.driveMode === 'SPORT' ? 990 : 660, 0.12, 'sine', 0.08);
+  }
+  function toggleEvUi() {
+    if (!sim) return;
+    if (!sim.toggleEvMode()) { popup('EVモード不可（SOC低下または速度超過）'); return; }
+    updateHevButtons();
+    popup(sim.evMode ? 'EVモードON' : 'EVモードOFF', true);
   }
   function cycleLight() {
     night = (night + 1) % 3;
@@ -605,7 +825,10 @@ if (typeof document !== 'undefined') (function () {
     if (k === 'x') { sim.hazard = !sim.hazard; if (sim.hazard) sim.blinker = 0; updateBlinkButtons(); }
     if (k === 'h') horn();
     if (k === 'r') toggleGear();
-    if (k === 'c') cameraMode = (cameraMode + 1) % 3;
+    if (k === 'b' && sim.kmh() <= 60) { sim.gear = sim.gear === 'B' ? 'D' : 'B'; updateHevButtons(); }
+    if (k === 'm') cycleDriveModeUi();
+    if (k === 'v') toggleEvUi();
+    if (k === 'c') cameraMode = (cameraMode + 1) % 4;
     if (k === 'l') cycleLight();
     if (k === 'p' || k === 'escape') paused ? resumeGame() : pauseGame();
   });
@@ -632,7 +855,7 @@ if (typeof document !== 'undefined') (function () {
         edge(4, function () { setBlinker(-1); });
         edge(5, function () { setBlinker(1); });
         edge(2, horn);
-        edge(3, function () { cameraMode = (cameraMode + 1) % 3; });
+        edge(3, function () { cameraMode = (cameraMode + 1) % 4; });
         edge(9, function () { paused ? resumeGame() : pauseGame(); });
       }
       return out;
@@ -676,10 +899,10 @@ if (typeof document !== 'undefined') (function () {
     $('resultMenu').style.display = 'none';
     $('hud').style.display = 'block';
     $('touch').style.display = 'block';
-    $('btnGear').innerHTML = 'ギア<br>D';
+    updateHevButtons();
     $('popups').innerHTML = '';
     updateBlinkButtons();
-    popup(mode === 'course' ? '検定開始！指示に従ってください' : 'フリードライブ開始', true);
+    popup(mode === 'course' ? 'READY点灯。検定開始！' : 'READY点灯。フリードライブ開始', true);
     beep(523, 0.15, 'sine', 0.1); beep(784, 0.25, 'sine', 0.1, 0.16);
     requestAnimationFrame(frame);
   }
@@ -773,17 +996,26 @@ if (typeof document !== 'undefined') (function () {
       if (ev.type === 'deduct') { popup('−' + ev.points + '点 ' + ev.label); beep(196, 0.25, 'sawtooth', 0.07); }
       else if (ev.type === 'good') popup('✓ ' + ev.label, true);
       else if (ev.type === 'crash') noiseBurst(0.35, 0.5);
+      else if (ev.type === 'rearCrash') { popup('⚠ ' + ev.label); noiseBurst(0.4, 0.55); }
       else if (ev.type === 'rumble') noiseBurst(0.18, 0.18);
       else if (ev.type === 'finish') showResult();
     });
 
-    /* エンジン音 */
+    /* エンジン音 / EVモーター音 */
     if (AC && engineOsc && soundOn) {
-      var rpm = sim.rpm();
-      engineOsc.frequency.value = 28 + rpm / 42;
-      engineFilter.frequency.value = 320 + rpm / 9;
-      engineGain.gain.value = 0.028 + Math.abs(sim.speed) / MAX_SPEED * 0.05 + throttle * 0.02;
+      if (sim.engineOn) {
+        engineOsc.type = 'sawtooth';
+        engineOsc.frequency.value = 28 + sim.rpm() / 42;
+        engineFilter.frequency.value = 320 + sim.rpm() / 9;
+        engineGain.gain.value = 0.026 + throttle * 0.030 + sim.rpm() / 5200 * 0.018;
+      } else {
+        engineOsc.type = 'sine';
+        engineOsc.frequency.value = 420 + sim.kmh() * 18;
+        engineFilter.frequency.value = 2400;
+        engineGain.gain.value = sim.kmh() > 1 ? 0.006 + throttle * 0.008 : 0;
+      }
     }
+    updateHevButtons();
 
     render();
     updateHud();
@@ -800,6 +1032,7 @@ if (typeof document !== 'undefined') (function () {
     $('naviArrow').textContent = ins.arrow;
     $('naviText').textContent = ins.text;
     $('limitSign').textContent = sim.speedLimitAt(sim.playerSegment().index);
+    $('hevMini').textContent = 'READY' + (sim.evLamp ? '・EV' : '・ENG') + ' SOC ' + Math.round(sim.soc) + '% ' + sim.driveMode;
   }
 
   /* ---------- 描画 ---------- */
@@ -839,11 +1072,11 @@ if (typeof document !== 'undefined') (function () {
     var drawDist = quality === 'low' ? 48 : 78;
     var baseSeg = sim.playerSegment();
     var basePct = (sim.position % SEG_LEN) / SEG_LEN;
-    var playerZ = CAMERA_DEPTH * (cameraMode === 2 ? 2600 : 1150);
+    var playerZ = CAMERA_DEPTH * (cameraMode === 3 ? 2600 : cameraMode === 0 ? 1500 : 1150);
     var playerSeg = sim.segments[Math.floor((sim.position + playerZ) / SEG_LEN) % sim.segments.length];
     var playerPct = ((sim.position + playerZ) % SEG_LEN) / SEG_LEN;
     var playerY = playerSeg.p1.world.y + (playerSeg.p2.world.y - playerSeg.p1.world.y) * playerPct;
-    var camH = cameraMode === 2 ? 2600 : cameraMode === 1 ? 820 : 1150;
+    var camH = cameraMode === 3 ? 2600 : cameraMode === 2 ? 820 : cameraMode === 0 ? 1520 : 1150;
     var maxy = H;
 
     /* 空・遠景 */
@@ -922,11 +1155,29 @@ if (typeof document !== 'undefined') (function () {
       }
       /* 停止線・横断歩道（信号/一時停止/ゴール） */
       var isLine = sim.lights.some(function (l) { return l.seg === sg.index; }) ||
-                   sg.index === sim.stopSeg || sg.index === sim.segments.length - 7;
+                   sg.index === sim.stopSeg || sg.index === sim.crossingSeg ||
+                   sg.index === sim.segments.length - 7;
       if (isLine) {
         poly(sg.p1.screen.x - sg.p1.screen.w, sg.p1.screen.y, sg.p1.screen.x + sg.p1.screen.w, sg.p1.screen.y,
              sg.p2.screen.x + sg.p2.screen.w, sg.p2.screen.y, sg.p2.screen.x - sg.p2.screen.w, sg.p2.screen.y,
              sg.index === sim.segments.length - 7 ? '#222' : '#ffffff');
+        if (sg.index === sim.crossingSeg) {
+          ctx.fillStyle = '#4a3a2c';
+          for (var tie = 0; tie < 7; tie++) {
+            var tx = -0.9 + tie * 0.3;
+            poly(sg.p1.screen.x + sg.p1.screen.w * tx, sg.p1.screen.y,
+                 sg.p1.screen.x + sg.p1.screen.w * (tx + 0.16), sg.p1.screen.y,
+                 sg.p2.screen.x + sg.p2.screen.w * (tx + 0.16), sg.p2.screen.y,
+                 sg.p2.screen.x + sg.p2.screen.w * tx, sg.p2.screen.y, '#4a3a2c');
+          }
+          ctx.strokeStyle = '#c9ccd1'; ctx.lineWidth = Math.max(1, sg.p1.screen.w * 0.008);
+          [-0.28, 0.28].forEach(function (railX) {
+            ctx.beginPath();
+            ctx.moveTo(sg.p1.screen.x + sg.p1.screen.w * railX, sg.p1.screen.y);
+            ctx.lineTo(sg.p2.screen.x + sg.p2.screen.w * railX, sg.p2.screen.y);
+            ctx.stroke();
+          });
+        }
         if (sg.index === sim.segments.length - 7) {
           for (var cw = 0; cw < 8; cw++) {
             var fx1 = -1 + cw * 0.25;
@@ -946,8 +1197,9 @@ if (typeof document !== 'undefined') (function () {
     }
 
     if (lightsOn) drawHeadlightGlow();
-    if (cameraMode === 0) drawPlayerCar();
-    else if (cameraMode === 1) drawBonnet();
+    if (cameraMode === 0) drawPlayerCar34();
+    else if (cameraMode === 1) drawPlayerCar();
+    else if (cameraMode === 2) drawBonnet();
     drawGauges();
     drawMirror();
     drawMinimap();
@@ -966,6 +1218,106 @@ if (typeof document !== 'undefined') (function () {
     seg.sprites.forEach(function (sp) {
       var destX = seg.p1.screen.x + scale * sp.offset * ROAD_W * W / 2;
       var h;
+      if (sp.type === 'cone' || sp.type === 'pole') {
+        h = scale * (sp.type === 'cone' ? 1500 : 2600) * H / 2;
+        if (h < 3) return;
+        if (sp.type === 'cone') {
+          ctx.fillStyle = '#e86a17';
+          ctx.beginPath(); ctx.moveTo(destX, destY - h); ctx.lineTo(destX - h * 0.34, destY); ctx.lineTo(destX + h * 0.34, destY); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.fillRect(destX - h * 0.20, destY - h * 0.48, h * 0.40, h * 0.16);
+        } else {
+          ctx.fillStyle = '#f2f2f2'; ctx.fillRect(destX - h * 0.045, destY - h, h * 0.09, h);
+          ctx.fillStyle = '#d64541'; ctx.fillRect(destX - h * 0.045, destY - h, h * 0.09, h * 0.22);
+          ctx.beginPath(); ctx.arc(destX, destY - h, h * 0.09, 0, 7); ctx.fill();
+        }
+        return;
+      }
+      if (sp.type === 'school') {
+        h = scale * 7600 * H / 2; var sw = h * 1.45;
+        if (h < 8) return;
+        ctx.fillStyle = night === 2 ? '#33455c' : '#e8e0cf';
+        ctx.fillRect(destX - sw / 2, destY - h, sw, h);
+        ctx.fillStyle = '#7a4a35'; ctx.fillRect(destX - sw * 0.54, destY - h * 1.08, sw * 1.08, h * 0.10);
+        ctx.fillStyle = night === 2 ? '#ffd34d' : '#7fa8c4';
+        for (var sr = 0; sr < 3; sr++) for (var sc2 = 0; sc2 < 6; sc2++)
+          ctx.fillRect(destX - sw * 0.42 + sc2 * sw * 0.15, destY - h * 0.82 + sr * h * 0.24, sw * 0.09, h * 0.14);
+        if (h > 42) {
+          ctx.fillStyle = '#fff'; ctx.fillRect(destX - sw * 0.34, destY - h * 1.28, sw * 0.68, h * 0.18);
+          ctx.fillStyle = '#24507a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '800 ' + h * 0.13 + 'px sans-serif';
+          ctx.fillText('自動車教習所', destX, destY - h * 1.18);
+        }
+        return;
+      }
+      if (sp.type === 'parking') {
+        h = scale * 3600 * H / 2; var pw2 = h * 1.7;
+        if (h < 6) return;
+        ctx.fillStyle = 'rgba(70,74,80,.92)';
+        ctx.beginPath();
+        ctx.moveTo(destX - pw2 / 2, destY); ctx.lineTo(destX - pw2 * 0.34, destY - h);
+        ctx.lineTo(destX + pw2 * 0.34, destY - h); ctx.lineTo(destX + pw2 / 2, destY);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, h * 0.025);
+        for (var pb = -2; pb <= 2; pb++) {
+          ctx.beginPath();
+          ctx.moveTo(destX + pb * pw2 * 0.18, destY);
+          ctx.lineTo(destX + pb * pw2 * 0.13, destY - h);
+          ctx.stroke();
+        }
+        if (h > 34) {
+          ctx.fillStyle = '#24507a'; roundRect(destX - h * 0.42, destY - h * 1.34, h * 0.84, h * 0.30, 4); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '800 ' + h * 0.17 + 'px sans-serif';
+          ctx.fillText(sp.v === 1 ? '方向変換' : '縦列駐車', destX, destY - h * 1.18);
+        }
+        return;
+      }
+      if (sp.type === 'gantry') {
+        h = scale * 6200 * H / 2; var gw = scale * ROAD_W * W / 2 * 2.25;
+        if (h < 8) return;
+        var gx = seg.p1.screen.x;
+        ctx.strokeStyle = '#3c434c'; ctx.lineWidth = Math.max(2, h * 0.035);
+        ctx.beginPath();
+        ctx.moveTo(gx - gw / 2, destY); ctx.lineTo(gx - gw / 2, destY - h);
+        ctx.lineTo(gx + gw / 2, destY - h); ctx.lineTo(gx + gw / 2, destY);
+        ctx.stroke();
+        ctx.fillStyle = sp.v ? '#1e9e5a' : '#24507a';
+        roundRect(gx - gw * 0.22, destY - h * 1.16, gw * 0.44, h * 0.24, 5); ctx.fill();
+        if (h > 36) {
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '800 ' + h * 0.16 + 'px sans-serif';
+          ctx.fillText(sp.v ? 'ゴール' : 'スタート', gx, destY - h * 1.03);
+        }
+        return;
+      }
+      if (sp.type === 'crossing' || sp.type === 'crossingSign' || sp.type === 'hillSign') {
+        h = scale * 5000 * H / 2;
+        if (h < 8) return;
+        ctx.strokeStyle = '#33383f'; ctx.lineWidth = Math.max(1.5, h * 0.035);
+        ctx.beginPath(); ctx.moveTo(destX, destY); ctx.lineTo(destX, destY - h); ctx.stroke();
+        if (sp.type === 'hillSign') {
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#d64541'; ctx.lineWidth = Math.max(2, h * 0.045);
+          ctx.beginPath(); ctx.moveTo(destX, destY - h * 1.25); ctx.lineTo(destX - h * 0.24, destY - h * 0.82); ctx.lineTo(destX + h * 0.24, destY - h * 0.82); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.font = '800 ' + h * 0.16 + 'px sans-serif';
+          ctx.fillText('坂道', destX, destY - h * 0.94);
+        } else {
+          ctx.strokeStyle = '#222'; ctx.lineWidth = Math.max(2, h * 0.05);
+          ctx.beginPath();
+          ctx.moveTo(destX - h * 0.24, destY - h * 1.22); ctx.lineTo(destX + h * 0.24, destY - h * 0.92);
+          ctx.moveTo(destX + h * 0.24, destY - h * 1.22); ctx.lineTo(destX - h * 0.24, destY - h * 0.92);
+          ctx.stroke();
+          var flash = Math.floor(sim.time * 2) % 2 === 0;
+          ctx.fillStyle = flash ? '#ff2d20' : '#6e1712';
+          ctx.beginPath(); ctx.arc(destX - h * 0.15, destY - h * 0.78, h * 0.075, 0, 7); ctx.fill();
+          ctx.fillStyle = flash ? '#6e1712' : '#ff2d20';
+          ctx.beginPath(); ctx.arc(destX + h * 0.15, destY - h * 0.78, h * 0.075, 0, 7); ctx.fill();
+          if (h > 40) {
+            ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.font = '800 ' + h * 0.14 + 'px sans-serif';
+            ctx.fillText('踏切', destX, destY - h * 1.34);
+          }
+        }
+        return;
+      }
       if (sp.type === 'lamp') {
         h = scale * 5200 * H / 2;
         if (h < 4) return;
@@ -1084,7 +1436,7 @@ if (typeof document !== 'undefined') (function () {
     });
   }
   function drawOtherCar(cx, bottom, w, car) {
-    var kind = Math.abs(Math.floor(car.z / 977)) % 3; /* 0軽 1セダン 2トラック */
+    var kind = car.kind !== undefined ? car.kind : Math.abs(Math.floor(car.z / 977)) % 3;
     var h = w * (kind === 2 ? 0.92 : kind === 0 ? 0.72 : 0.58);
     var x = cx - w / 2, y = bottom - h;
     ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -1110,6 +1462,15 @@ if (typeof document !== 'undefined') (function () {
     roundRect(x + w * 0.78, bottom - h * 0.48, w * 0.17, h * 0.10, 3); ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.fillRect(cx - w * 0.11, bottom - h * 0.34, w * 0.22, h * 0.13);
+    if (car.school && w > 34) {
+      var signW = w * 0.46, signH = h * 0.20;
+      ctx.fillStyle = '#fff7d6';
+      roundRect(cx - signW / 2, y - signH * 0.92, signW, signH, 3); ctx.fill();
+      ctx.strokeStyle = '#d64541'; ctx.lineWidth = Math.max(1, w * 0.012); ctx.stroke();
+      ctx.fillStyle = '#c22f2f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '800 ' + signH * 0.62 + 'px sans-serif';
+      ctx.fillText('教習', cx, y - signH * 0.40);
+    }
   }
 
   /* ---------- 自車: LEXUS CT200h 初代前期型（ZWA10）後方視点 ---------- */
@@ -1306,6 +1667,162 @@ if (typeof document !== 'undefined') (function () {
     roundRect(x + w * 0.855, -h * 0.165, w * 0.09, h * 0.032, 3); ctx.fill();
     ctx.restore();
   }
+
+  /* ---------- 自車: CT200h初代前期 後ろ斜め上（3/4リア） ---------- */
+  function drawPlayerCar34() {
+    var w = Math.min(W * 0.46, 470);
+    if (W < 640) w = W * 0.68;
+    var h = w * 0.58;
+    var cx = W * 0.47 + sim.steerAngle * W * 0.014;
+    var bottom = H - Math.max(88, H * 0.14);
+    var bounce = Math.abs(sim.speed) > 100 ? Math.sin(sim.time * 29) * Math.min(2, sim.kmh() / 50) : 0;
+    var blinkOn = (sim.time % 0.84) < 0.42;
+    var brakeOn = input.brake > 0 || keys['arrowdown'] || keys['s'];
+    ctx.save();
+    ctx.translate(cx, bottom + bounce);
+    ctx.rotate(sim.steerAngle * 0.028);
+    ctx.transform(1, 0, sim.steerAngle * -0.035, 1, 0, 0);
+    function P(x, y) { return [x * w, y * h]; }
+    function path(points, fill) {
+      ctx.fillStyle = fill; ctx.beginPath();
+      points.forEach(function (pt, i) { i === 0 ? ctx.moveTo(pt[0] * w, pt[1] * h) : ctx.lineTo(pt[0] * w, pt[1] * h); });
+      ctx.closePath(); ctx.fill();
+    }
+    function line(points, color, lw) {
+      ctx.strokeStyle = color; ctx.lineWidth = lw || Math.max(1.2, w * 0.004); ctx.lineCap = 'round';
+      ctx.beginPath();
+      points.forEach(function (pt, i) { i === 0 ? ctx.moveTo(pt[0] * w, pt[1] * h) : ctx.lineTo(pt[0] * w, pt[1] * h); });
+      ctx.stroke();
+    }
+    /* 影 */
+    ctx.fillStyle = 'rgba(0,0,0,.38)';
+    ctx.beginPath(); ctx.ellipse(0, -h * 0.015, w * 0.54, h * 0.085, -0.04, 0, 7); ctx.fill();
+
+    var sideGrad = ctx.createLinearGradient(-w * 0.5, -h, w * 0.5, 0);
+    sideGrad.addColorStop(0, shade(bodyColor, 0.88));
+    sideGrad.addColorStop(0.45, shade(bodyColor, 1.05));
+    sideGrad.addColorStop(1, shade(bodyColor, 0.80));
+    var rearGrad = ctx.createLinearGradient(0, -h, 0, 0);
+    rearGrad.addColorStop(0, shade(bodyColor, 1.03));
+    rearGrad.addColorStop(1, shade(bodyColor, 0.76));
+
+    /* 側面ボディ（左側面が見える3/4リア） */
+    path([[-0.08,-0.84],[0.16,-0.94],[0.34,-0.70],[0.50,-0.55],[0.525,-0.28],[0.48,-0.10],[0.38,-0.075],[-0.02,-0.075],[-0.09,-0.30]], sideGrad);
+    /* ルーフ */
+    path([[-0.34,-0.88],[-0.06,-0.90],[0.16,-0.94],[0.05,-1.00],[-0.25,-0.99]], shade(bodyColor, 1.08));
+    /* リアフェイス */
+    path([[-0.50,-0.16],[-0.495,-0.58],[-0.42,-0.84],[-0.08,-0.86],[-0.035,-0.58],[-0.055,-0.14],[-0.20,-0.075],[-0.43,-0.085]], rearGrad);
+    /* リアガラス＋スポイラー */
+    path([[-0.40,-0.60],[-0.36,-0.80],[-0.12,-0.815],[-0.09,-0.60]], night === 2 ? '#16283e' : '#4d718c');
+    path([[-0.43,-0.845],[-0.08,-0.865],[-0.035,-0.815],[-0.38,-0.795]], shade(bodyColor, 0.92));
+    ctx.fillStyle = brakeOn ? '#ff2d20' : '#8e1f1a';
+    roundRect(-w * 0.315, -h * 0.855, w * 0.13, h * 0.028, 3); ctx.fill();
+    /* シャークフィン */
+    path([[-0.16,-0.985],[-0.115,-1.075],[-0.065,-0.985]], shade(bodyColor, 0.9));
+    /* リアワイパー */
+    line([[-0.25,-0.615],[-0.14,-0.74]], '#1c1f24', Math.max(2, w * 0.007));
+
+    /* 側面ガラス（窓ライン・B/Cピラー） */
+    var glassGrad = ctx.createLinearGradient(0, -h, 0, -h * 0.55);
+    glassGrad.addColorStop(0, night === 2 ? '#1a2c42' : '#8db4cc');
+    glassGrad.addColorStop(1, night === 2 ? '#0e1a29' : '#3d5a70');
+    path([[-0.045,-0.825],[0.145,-0.905],[0.315,-0.675],[0.27,-0.625],[-0.015,-0.615]], glassGrad);
+    line([[0.075,-0.875],[0.075,-0.62]], shade(bodyColor, 0.72), Math.max(3, w * 0.012));
+    line([[0.205,-0.79],[0.225,-0.63]], shade(bodyColor, 0.78), Math.max(2, w * 0.008));
+    ctx.fillStyle = 'rgba(255,255,255,.20)';
+    path([[0.02,-0.86],[0.10,-0.885],[0.035,-0.63],[-0.015,-0.63]], 'rgba(255,255,255,.20)');
+
+    /* ドアライン・ハンドル・キャラクターライン・サイドスカート */
+    line([[0.075,-0.62],[0.075,-0.16]], 'rgba(0,0,0,.24)');
+    line([[0.245,-0.63],[0.27,-0.18]], 'rgba(0,0,0,.20)');
+    line([[-0.03,-0.47],[0.16,-0.50],[0.40,-0.43]], 'rgba(0,0,0,.18)');
+    line([[-0.02,-0.20],[0.42,-0.17]], 'rgba(0,0,0,.16)');
+    ctx.fillStyle = shade(bodyColor, 0.62);
+    roundRect(-w * 0.015, -h * 0.145, w * 0.47, h * 0.055, h * 0.025); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.38)'; ctx.lineWidth = Math.max(2, w * 0.007); ctx.lineCap = 'round';
+    [[0.015,-0.555],[0.19,-0.565]].forEach(function (pt) {
+      ctx.beginPath(); ctx.moveTo(pt[0] * w, pt[1] * h); ctx.lineTo((pt[0] + 0.055) * w, pt[1] * h); ctx.stroke();
+    });
+    /* サイドミラー */
+    ctx.fillStyle = shade(bodyColor, 0.9);
+    roundRect(w * 0.285, -h * 0.70, w * 0.075, h * 0.095, h * 0.035); ctx.fill();
+    ctx.fillStyle = night === 2 ? '#22344a' : '#a9c8dd';
+    roundRect(w * 0.30, -h * 0.685, w * 0.05, h * 0.065, h * 0.025); ctx.fill();
+    /* フロントヘッドライト端＋ウィンカー */
+    path([[0.43,-0.52],[0.515,-0.47],[0.52,-0.38],[0.45,-0.40]], lightsOn ? '#fff3c4' : '#cfe0ea');
+    if (blinkOn && (sim.hazard || sim.blinker < 0)) {
+      ctx.fillStyle = '#ffb400';
+      ctx.beginPath(); ctx.ellipse(w * 0.475, -h * 0.435, w * 0.028, h * 0.035, 0, 0, 7); ctx.fill();
+    }
+
+    /* ホイールアーチとホイール */
+    function wheel(wx, wy, rx, ry, steer) {
+      ctx.fillStyle = '#111318';
+      ctx.beginPath(); ctx.ellipse(wx * w, wy * h, rx * w * 1.18, ry * h * 1.12, 0, Math.PI, 0); ctx.fill();
+      ctx.save(); ctx.translate(wx * w, wy * h); ctx.transform(1, 0, steer * 0.22, 1, 0, 0);
+      ctx.fillStyle = '#101216';
+      ctx.beginPath(); ctx.ellipse(0, 0, rx * w, ry * h, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#c9ced6';
+      ctx.beginPath(); ctx.ellipse(0, 0, rx * w * 0.58, ry * h * 0.58, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#59616b'; ctx.lineWidth = Math.max(1.5, w * 0.006);
+      for (var i = 0; i < 5; i++) {
+        var a = i * Math.PI * 2 / 5 + sim.position * 0.002;
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * rx * w * 0.52, Math.sin(a) * ry * h * 0.52); ctx.stroke();
+      }
+      ctx.fillStyle = '#39404a';
+      ctx.beginPath(); ctx.ellipse(0, 0, rx * w * 0.16, ry * h * 0.16, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+    wheel(-0.255, -0.145, 0.082, 0.145, 0);
+    wheel(0.375, -0.135, 0.068, 0.125, sim.steerAngle);
+
+    /* 前期型テールランプ（リア面＋側面へ回り込む） */
+    ctx.fillStyle = brakeOn ? '#e02318' : '#a51d16';
+    path([[-0.495,-0.50],[-0.10,-0.525],[-0.065,-0.43],[-0.48,-0.405]], brakeOn ? '#e02318' : '#a51d16');
+    path([[-0.075,-0.525],[0.035,-0.505],[0.025,-0.435],[-0.06,-0.43]], brakeOn ? '#d92318' : '#9c1b14');
+    ctx.fillStyle = sim.gear === 'R' ? '#ffffff' : '#d9dee3';
+    path([[-0.19,-0.515],[-0.115,-0.518],[-0.105,-0.445],[-0.18,-0.44]], sim.gear === 'R' ? '#fff' : '#d9dee3');
+    if (blinkOn && (sim.hazard || sim.blinker < 0)) {
+      ctx.fillStyle = '#ffb400';
+      path([[-0.49,-0.50],[-0.415,-0.505],[-0.41,-0.42],[-0.48,-0.41]], '#ffb400');
+      path([[-0.02,-0.512],[0.03,-0.505],[0.022,-0.44],[-0.015,-0.44]], '#ffb400');
+    }
+    if (brakeOn) {
+      ctx.fillStyle = 'rgba(255,45,32,.20)';
+      ctx.beginPath(); ctx.ellipse(-w * 0.28, -h * 0.47, w * 0.27, h * 0.11, 0, 0, 7); ctx.fill();
+    }
+    /* エンブレム・ナンバー・バッジ */
+    var ex = -w * 0.27, ey = -h * 0.385, er = w * 0.030;
+    ctx.strokeStyle = '#d7dbe0'; ctx.lineWidth = Math.max(1.6, w * 0.006);
+    ctx.beginPath(); ctx.ellipse(ex, ey, er * 1.25, er, 0, 0, 7); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ex - er * 0.4, ey - er * 0.55);
+    ctx.quadraticCurveTo(ex - er * 0.25, ey + er * 0.3, ex + er * 0.5, ey + er * 0.4);
+    ctx.stroke();
+    ctx.fillStyle = '#f7f7f2';
+    roundRect(-w * 0.375, -h * 0.335, w * 0.21, h * 0.135, 4); ctx.fill();
+    ctx.strokeStyle = '#9aa0a8'; ctx.lineWidth = 1.1; ctx.stroke();
+    ctx.fillStyle = '#1d5c38'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 ' + h * 0.038 + 'px sans-serif';
+    ctx.fillText('宇都宮 300', -w * 0.27, -h * 0.30);
+    ctx.font = '800 ' + h * 0.062 + 'px sans-serif';
+    ctx.fillText('・26-10', -w * 0.27, -h * 0.245);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = bodyColor === '#f2f3f5' || bodyColor === '#b9bec6' ? '#565d66' : '#d7dbe0';
+    ctx.font = 'italic 700 ' + Math.max(9, w * 0.032) + 'px sans-serif';
+    ctx.fillText('CT200h', -w * 0.075, -h * 0.255);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#3f7fbf';
+    ctx.font = 'italic 700 ' + Math.max(8, w * 0.024) + 'px sans-serif';
+    ctx.fillText('HYBRID', -w * 0.475, -h * 0.255);
+    ctx.fillText('HYBRID', w * 0.285, -h * 0.235);
+    /* リフレクター・マフラー */
+    ctx.fillStyle = '#b02a20';
+    roundRect(-w * 0.47, -h * 0.155, w * 0.075, h * 0.03, 3); ctx.fill();
+    ctx.fillStyle = '#6d7278';
+    ctx.beginPath(); ctx.ellipse(-w * 0.40, -h * 0.065, w * 0.022, h * 0.02, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
   /* ボンネット視点: 前期型の控えめなボンネットライン＋初期型ヘッドライト上端の示唆 */
   function drawBonnet() {
     var bw = Math.min(W * 0.86, 760), bh = H * 0.20;
@@ -1381,12 +1898,52 @@ if (typeof document !== 'undefined') (function () {
     ctx.fillStyle = '#fff'; ctx.font = '800 ' + r * 0.30 + 'px sans-serif';
     ctx.fillText(unit, cx, cy + r * 0.68);
   }
+
+  function drawHybridGauge(cx, cy, r) {
+    ctx.fillStyle = 'rgba(10,16,24,.82)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    var start = Math.PI * 0.75, sweep = Math.PI * 1.5;
+    var zones = [
+      { from: 0, to: 0.22, color: '#3f8fbf', label: 'CHG' },
+      { from: 0.22, to: 0.68, color: '#2eaa5e', label: 'ECO' },
+      { from: 0.68, to: 1, color: '#d64541', label: 'PWR' }
+    ];
+    zones.forEach(function (z) {
+      ctx.strokeStyle = z.color; ctx.lineWidth = r * 0.15; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.arc(cx, cy, r * 0.78, start + sweep * z.from, start + sweep * z.to); ctx.stroke();
+      var mid = start + sweep * (z.from + z.to) / 2;
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '800 ' + r * 0.17 + 'px sans-serif';
+      ctx.fillText(z.label, cx + Math.cos(mid) * r * 0.56, cy + Math.sin(mid) * r * 0.56);
+    });
+    var f = clamp((sim.systemPower + 1) / 2, 0, 1);
+    var a = start + sweep * f;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.82); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.09, 0, 7); ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = sim.evLamp ? '#3ddc5a' : '#ffb400';
+    ctx.font = '800 ' + r * 0.24 + 'px sans-serif';
+    ctx.fillText(sim.evLamp ? 'EV' : 'ENG ' + Math.round(sim.rpm()), cx, cy + r * 0.34);
+    ctx.fillStyle = '#aeb6c0'; ctx.font = '700 ' + r * 0.16 + 'px sans-serif';
+    ctx.fillText(sim.driveMode + (sim.evMode ? '・EVモード' : ''), cx, cy + r * 0.54);
+    /* SOCバー */
+    var bw = r * 1.25, bx = cx - bw / 2, by = cy + r * 0.66;
+    ctx.fillStyle = 'rgba(255,255,255,.18)';
+    roundRect(bx, by, bw, r * 0.14, r * 0.07); ctx.fill();
+    ctx.fillStyle = sim.soc < 35 ? '#ff5040' : '#3ddc5a';
+    roundRect(bx, by, bw * clamp(sim.soc / 100, 0, 1), r * 0.14, r * 0.07); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '800 ' + r * 0.15 + 'px sans-serif';
+    ctx.fillText('SOC ' + Math.round(sim.soc) + '%', cx, by + r * 0.075);
+  }
   function drawGauges() {
     var r = clamp(Math.min(W, H) * 0.105, 46, 84);
     var cy = H - r - Math.max(96, H * 0.145);
     var kmh = Math.round(sim.kmh());
-    drawGauge(W / 2 - r * 1.12, cy, r, kmh, 180, 'km/h', String(kmh), 0);
-    drawGauge(W / 2 + r * 1.12, cy, r, sim.rpm() / 1000, 8, 'x1000r/min', sim.gear + (sim.gear === 'D' ? sim.gearNum() : ''), 6);
+    drawGauge(W / 2 - r * 1.12, cy, r, kmh, 180, 'km/h', String(kmh) + ' ' + sim.gear, 0);
+    drawHybridGauge(W / 2 + r * 1.12, cy, r);
     /* ウィンカー表示 */
     var blinkOn = (sim.time % 0.84) < 0.42;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1399,6 +1956,15 @@ if (typeof document !== 'undefined') (function () {
       ctx.fillStyle = '#7ec8f7'; ctx.font = '700 ' + r * 0.26 + 'px sans-serif';
       ctx.fillText('💡', W / 2, cy - r * 0.72);
     }
+    ctx.fillStyle = 'rgba(10,16,24,.78)';
+    var panelW = r * 3.55, panelX = W / 2 - panelW / 2, panelY = cy + r * 1.08;
+    roundRect(panelX, panelY, panelW, r * 0.42, 10); ctx.fill();
+    ctx.fillStyle = '#e8ebef'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 ' + Math.max(10, r * 0.19) + 'px sans-serif';
+    var avg = sim.avgFuelEconomy();
+    ctx.fillText('READY  ' + (sim.regenPower > 1 ? '回生 ' + sim.regenPower.toFixed(0) + 'kW' :
+      'モーター ' + sim.motorPower.toFixed(0) + 'kW / エンジン ' + sim.enginePower.toFixed(0) + 'kW') +
+      '  燃費 ' + (avg ? avg.toFixed(1) : '--') + 'km/L', W / 2, panelY + r * 0.21);
     /* ハンドル表示 */
     var hx = W / 2, hy = cy + r * 0.06, hr = r * 0.52;
     ctx.save(); ctx.translate(hx, hy); ctx.rotate(sim.steerAngle * 2.1);
@@ -1415,7 +1981,7 @@ if (typeof document !== 'undefined') (function () {
   }
   /* ---------- ミラー（簡易後方表示） ---------- */
   function drawMirror() {
-    if (cameraMode === 2) return;
+    if (cameraMode === 3) return;
     var mw = clamp(W * 0.24, 130, 230), mh = mw * 0.30;
     var mx = W / 2 - mw / 2, my = Math.max(58, H * 0.085);
     ctx.save();
