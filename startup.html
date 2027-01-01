@@ -132,6 +132,7 @@
         <div class="lamps" id="lamps"></div>
         <button id="accelBtn">アクセル（長押しで吹かす）</button>
         <div class="state" id="rpmText">エンジン停止中</div>
+        <div class="state" id="voltText">バッテリー 12.6V</div>
       </div>
     </section>
 
@@ -188,11 +189,14 @@
           <label><input type="checkbox" id="beltToggle"> シートベルト装着</label>
           <label><input type="checkbox" id="voiceToggle" checked> 音声読み上げ</label>
           <label><input type="checkbox" id="muteToggle"> ミュート</label>
+          <label><input type="checkbox" id="endlessToggle"> 一生セル（始動しない）</label>
+          <button type="button" id="chargeBtn" style="padding:8px 12px;font-size:13px">充電（バッテリー回復）</button>
           <label>音量 <input type="range" id="volRange" min="0" max="100" value="80"></label>
         </div>
         <p class="note">
           キーはOFF→ACC→ONの順に回し、STARTは長押しでクランキング、かかるとONに戻ります。
           ACCでナビの起動画面、ONでドラレコ→ナビ案内→ETCの順に起動します（各機器の遅延は下のスライダーで調整可）。
+          「一生セル」をONにすると、START長押しの間ずっとセルが回り続けて始動せず、回し続けるとバッテリーが弱って最後はカチカチ音だけになります。OFFに戻すか充電ボタンで回復します。
           音源ファイルを選ぶと、その機器の音はファイル再生に差し替わります。ファイルは端末内だけで使い、送信されません。
           設定はこの端末に保存されます。
         </p>
@@ -211,12 +215,13 @@ var StartupLogic = (function () {
     dashcam: { enabled: true, delay: 0.2 },
     navi:    { enabled: true, delay: 1.2 },
     etc:     { enabled: true, delay: 2.6 },
-    card: false, belt: false, voice: true, mute: false, volume: 0.8
+    card: false, belt: false, voice: true, mute: false, volume: 0.8, endlessCrank: false
   };
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function createState() {
     return { pos: 'OFF', engine: 'off', /* off|cranking|running */ rpm: 0,
-             devices: { dashcam: 'off', navi: 'off', etc: 'off' }, crankTime: 0 };
+             devices: { dashcam: 'off', navi: 'off', etc: 'off' }, crankTime: 0,
+             battery: 1, /* 1=full .. 0=dead */ voltage: 12.6, relayOnly: false };
   }
   // Devices scheduled when key reaches ON, sorted by delay. Returns [{id, at}] seconds from ON.
   function schedule(settings) {
@@ -235,24 +240,53 @@ var StartupLogic = (function () {
   function etcAnnounce(card) {
     return card ? 'ETCカードが挿入されました' : 'カードが挿入されていません';
   }
-  // Cranking needs hold >= 0.65s to catch.
+  // Cranking needs hold >= 0.65s to catch (unless endless-crank mode).
   var CRANK_TO_START = 0.65;
-  function stepEngine(s, dt, accel) {
+  var BATTERY_DEAD = 0.08;      // at/below this the starter only clicks (relay chatter)
+  var CRANK_DRAIN = 0.045;      // charge fraction lost per second of cranking (~20s to dead)
+  function restingVoltage(battery) { return 11.4 + 1.2 * clamp(battery, 0, 1); }
+  function crankFactor(battery) { return 0.35 + 0.65 * clamp(battery, 0, 1); } // 1=strong .. 0.35=weak
+  function updateVoltage(s) {
+    if (s.engine === 'running') s.voltage = 14.2;
+    else if (s.engine === 'cranking')
+      s.voltage = restingVoltage(s.battery) - (1.6 + (1 - clamp(s.battery, 0, 1)) * 1.2);
+    else s.voltage = restingVoltage(s.battery);
+    return s.voltage;
+  }
+  function stepEngine(s, dt, accel, opts) {
+    var endless = !!(opts && opts.endless);
+    var ev = null;
     if (s.engine === 'cranking') {
       s.crankTime += dt;
-      s.rpm = 240 + Math.sin(s.crankTime * 55) * 60;
-      if (s.crankTime >= CRANK_TO_START) { s.engine = 'running'; s.rpm = 1150; return 'started'; }
+      s.battery = clamp(s.battery - CRANK_DRAIN * dt, 0, 1);
+      if (s.battery <= BATTERY_DEAD) {
+        if (!s.relayOnly) { s.relayOnly = true; ev = 'relay'; }
+        s.rpm = Math.max(0, s.rpm - dt * 900);
+      } else {
+        s.relayOnly = false;
+        var f = crankFactor(s.battery);
+        s.rpm = 240 * f + Math.sin(s.crankTime * 55 * f) * 60 * f;
+        if (!endless && s.crankTime >= CRANK_TO_START) {
+          s.engine = 'running'; s.rpm = 1150; ev = 'started';
+        }
+      }
     } else if (s.engine === 'running') {
+      s.relayOnly = false;
+      s.battery = clamp(s.battery + 0.02 * dt, 0, 1); // alternator charging
       var target = 720 + clamp(accel || 0, 0, 1) * 3800;
       s.rpm += (target - s.rpm) * Math.min(1, dt * (accel > 0.05 ? 3.2 : 1.6));
     } else {
+      s.relayOnly = false;
       s.rpm = Math.max(0, s.rpm - dt * 2600);
     }
-    return null;
+    updateVoltage(s);
+    return ev;
   }
   return { POSITIONS: POSITIONS, DEFAULTS: DEFAULTS, clamp: clamp, createState: createState,
            schedule: schedule, dateAnnounce: dateAnnounce, etcAnnounce: etcAnnounce,
-           stepEngine: stepEngine, CRANK_TO_START: CRANK_TO_START };
+           stepEngine: stepEngine, CRANK_TO_START: CRANK_TO_START,
+           restingVoltage: restingVoltage, crankFactor: crankFactor,
+           BATTERY_DEAD: BATTERY_DEAD, CRANK_DRAIN: CRANK_DRAIN };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = StartupLogic;
 
@@ -355,7 +389,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
       engineNodes.o1.frequency.setTargetAtTime(base, t, 0.03);
       engineNodes.o2.frequency.setTargetAtTime(base * 2.02, t, 0.03);
       engineNodes.f.frequency.setTargetAtTime(360 + rpm * 0.32, t, 0.05);
-      var gv = S.engine === 'off' ? 0 : (S.engine === 'cranking' ? 0.10 : 0.13 + accel * 0.13);
+      var gv = S.engine === 'off' ? 0 : (S.engine === 'cranking' ? (S.relayOnly ? 0 : 0.10 * L.crankFactor(S.battery)) : 0.13 + accel * 0.13);
       engineNodes.g.gain.setTargetAtTime(gv, t, 0.05);
     } catch (e) {}
   }
@@ -367,7 +401,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
       setTimeout(function () { try { n.o1.stop(); n.o2.stop(); } catch (e) {} }, 250);
     } catch (e) { engineNodes = null; }
   }
-  function crankPulse() { beep(95, 0.09, 'sawtooth', 0.12); beep(1500, 0.03, 'square', 0.015); }
+  function crankPulse() {
+    if (S.relayOnly) { // starter relay chatter only
+      beep(2100, 0.025, 'square', 0.05); beep(950, 0.02, 'square', 0.035, 0.035);
+      return;
+    }
+    var f = L.crankFactor(S.battery);
+    beep(95 * (0.55 + 0.45 * f), 0.09 / f, 'sawtooth', 0.12 * (0.45 + 0.55 * f));
+    beep(1500 * (0.7 + 0.3 * f), 0.03, 'square', 0.015 * f);
+  }
+  var crankTimer = null;
+  function scheduleCrankPulse() {
+    clearTimeout(crankTimer);
+    if (S.engine !== 'cranking') return;
+    var wait = S.relayOnly ? 95 : 135 / L.crankFactor(S.battery);
+    crankTimer = setTimeout(function () { crankPulse(); scheduleCrankPulse(); }, wait);
+  }
 
   /* ===== device actions ===== */
   function fireDevice(id) {
@@ -472,6 +521,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
     ensureAudio();
     if (pos === 'OFF') {
       S.engine = 'off'; engineSoundStop(); devicesOff(); setLamps('off');
+      if (S.battery < 0.999) { S.battery = 1; log('バッテリー回復（OFF）'); }
       clearInterval(beltTimer);
       log('キーOFF');
     } else if (pos === 'ACC') {
@@ -499,7 +549,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
     }
     render();
   }
-  var crankInterval = null;
   function startCrank() {
     if (S.pos !== 'ON' && S.pos !== 'START') { setPos('ON'); }
     if (S.engine === 'running') return;
@@ -507,23 +556,24 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
     S.pos = 'START'; S.engine = 'cranking'; S.crankTime = 0;
     engineSoundStart();
     crankPulse();
-    clearInterval(crankInterval);
-    crankInterval = setInterval(crankPulse, 135);
-    log('START（クランキング）');
+    scheduleCrankPulse();
+    log(settings.endlessCrank ? 'START（一生セル：始動しません）' : 'START（クランキング）');
     render();
   }
   function releaseStart() {
-    clearInterval(crankInterval);
+    clearTimeout(crankTimer);
     if (S.pos !== 'START') return;
     if (S.engine === 'cranking') {
       S.engine = 'off'; engineSoundStop();
-      log('始動せず（長押し不足）');
+      log(S.relayOnly ? 'バッテリー限界（カチカチのみ）'
+        : settings.endlessCrank ? 'セル停止（一生セル）' : '始動せず（長押し不足）');
+      S.relayOnly = false;
     }
     S.pos = 'ON';
     render();
   }
   function onEngineStarted() {
-    clearInterval(crankInterval);
+    clearTimeout(crankTimer);
     beep(320, 0.25, 'sawtooth', 0.10); // ブォン
     setLamps('running');
     log('エンジン始動');
@@ -613,10 +663,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
 
   /* ===== global settings UI ===== */
   var cardT = $('cardToggle'), beltT = $('beltToggle'), voiceT = $('voiceToggle'),
-      muteT = $('muteToggle'), volR = $('volRange');
+      muteT = $('muteToggle'), volR = $('volRange'),
+      endlessT = $('endlessToggle'), chargeB = $('chargeBtn');
   cardT.checked = !!settings.card; beltT.checked = !!settings.belt;
   voiceT.checked = settings.voice !== false; muteT.checked = !!settings.mute;
   volR.value = Math.round(settings.volume * 100);
+  endlessT.checked = !!settings.endlessCrank;
   cardT.addEventListener('change', function () { settings.card = cardT.checked; save(); });
   beltT.addEventListener('change', function () {
     settings.belt = beltT.checked; save();
@@ -627,6 +679,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
     settings.mute = muteT.checked; save();
     if (master) master.gain.value = settings.mute ? 0 : settings.volume;
     if (settings.mute && window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
+  });
+  endlessT.addEventListener('change', function () {
+    settings.endlessCrank = endlessT.checked; save();
+    log(settings.endlessCrank ? '一生セル ON（始動しません）' : '一生セル OFF（通常始動）');
+  });
+  chargeB.addEventListener('click', function () {
+    ensureAudio();
+    S.battery = 1; S.relayOnly = false;
+    beep(1568, 0.12, 'sine', 0.12); beep(2093, 0.16, 'sine', 0.12, 0.13);
+    log('充電完了（バッテリー回復）');
   });
   volR.addEventListener('input', function () {
     settings.volume = volR.value / 100; save();
@@ -640,12 +702,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = StartupLog
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
     accel += ((accelHeld ? 1 : 0) - accel) * Math.min(1, dt * 6);
     var ev = null;
-    try { ev = L.stepEngine(S, dt, accel); } catch (e) {}
+    try { ev = L.stepEngine(S, dt, accel, { endless: !!settings.endlessCrank }); } catch (e) {}
     if (ev === 'started') onEngineStarted();
+    else if (ev === 'relay') log('バッテリー限界…カチカチ音だけになりました');
     try { engineSoundUpdate(); } catch (e) {}
     $('rpmText').textContent = S.engine === 'running'
       ? 'アイドリング中 ' + Math.round(S.rpm) + ' rpm'
-      : S.engine === 'cranking' ? 'クランキング中… ' + Math.round(S.rpm) + ' rpm' : 'エンジン停止中';
+      : S.engine === 'cranking'
+        ? (S.relayOnly ? 'セル回らず…カチカチカチ' : 'クランキング中… ' + Math.round(S.rpm) + ' rpm')
+        : 'エンジン停止中';
+    $('voltText').textContent = 'バッテリー ' + S.voltage.toFixed(1) + 'V' +
+      (S.engine === 'cranking' && !S.relayOnly && S.battery < 0.55 ? '（弱ってきています）' : '');
+    $('voltText').style.color = S.voltage < 10 ? '#ff8a8a' : S.voltage < 11.5 ? '#ffd27d' : '';
+    var lampBright = (S.pos === 'ON' || S.pos === 'START')
+      ? L.clamp((S.voltage - 8.2) / 3.6, 0.22, 1) : 1;
+    $('lamps').style.opacity = lampBright.toFixed(2);
+    $('lamps').style.filter = 'brightness(' + lampBright.toFixed(2) + ')';
     var t = new Date();
     var pad = function (n) { return ('0' + n).slice(-2); };
     $('camTime').textContent = t.getFullYear() + '/' + pad(t.getMonth() + 1) + '/' + pad(t.getDate()) +
