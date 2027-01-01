@@ -144,7 +144,7 @@ var S={
   crankT:0, crankDur:0.9, sweepT:0, lampT:0,
   speed:0,                // km/h（後退は負）
   rpm:0, accel:0, brake:0, brakePedal:0, idleStopBrakePeak:0, idleStopRearm:0,
-  accelHold:false, brakeHold:false,
+  accelHold:false, brakeHold:false, idleStopGraceUntil:0,
   shift:'P', econ:false, idleStopOff:false, park:false,
   fuel:0.72, odo:263900.0, trip:0, avgFuel:18.3, temp:18,
   eco:0,                  // 0..1 エコ度（リング色）
@@ -167,6 +167,7 @@ function lerp(a,b,t){return a+(b-a)*t;}
 /* ===== 音声（WebAudio合成） ===== */
 var AC=null,eng=null,master=null;
 function ensureAudio(){
+ try{
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   var Ctx=window.AudioContext||window.webkitAudioContext;
   if(!Ctx)return;
@@ -192,6 +193,7 @@ function ensureAudio(){
   sub.connect(subG);subG.connect(g);
   saw.start();sub.start();sq.start();noise.start();
   eng={g:g,filt:filt,saw:saw,sub:sub,sq:sq,bp:bp};
+ }catch(e){AC=null;eng=null;}
 }
 function updateEngineAudio(){
   if(!AC||!eng)return;
@@ -258,12 +260,12 @@ function horn(on){
 
 /* ===== 物理・エンジン挙動 ===== */
 function startEngine(fromIdleStop){
-  ensureAudio();
+  try{ensureAudio();}catch(e){AC=null;eng=null;}
   S.power='cranking';
   S.crankT=0;
   S.crankDur=fromIdleStop?0.45:0.9;
-  if(!fromIdleStop){S.sweepT=0;S.lampT=0;}
-  crankSound(S.crankDur);
+  if(!fromIdleStop){S.sweepT=0;S.lampT=0;S.idleStopGraceUntil=S.time+5;}
+  try{crankSound(S.crankDur);}catch(e){}
 }
 function stopEngine(){
   S.power='off';S.rpm=0;
@@ -294,12 +296,13 @@ function step(dt){
     }
   }
 
+  if(S.power==='running'&&S.sweepT<1)S.sweepT=Math.min(1,S.sweepT+dt/0.9);
   var moving=Math.abs(S.speed)>0.6;
   // 緩めて再始動した後は、そのままの踏力では再び止まらない。
   // 一度しっかり緩めるか、再始動時より10ポイント以上踏み直したら再び入れる。
   if(S.idleStopRearm>0&&brake<0.25)S.idleStopRearm=0;
   // アイドリングストップ判定
-  if(S.power==='running'&&!S.idleStopOff&&!moving&&brake>0.25&&accel<0.06&&
+  if(S.power==='running'&&S.time>=S.idleStopGraceUntil&&!S.idleStopOff&&!moving&&brake>0.25&&accel<0.06&&
      brake>=S.idleStopRearm&&
      (S.shift==='D'||S.shift==='S'||S.shift==='L')&&S.fuel>0.02){
     S.power='idlestop';
@@ -364,6 +367,7 @@ function step(dt){
   if(S.park)a=-Math.sign(S.speed)*30;
   S.speed+=a*dt*3.6;                               // m/s^2 → km/h
   if(Math.abs(S.speed)<0.35&&(accel<0.03||brake>0.1||S.park))S.speed=0;
+  if(brake>0.1&&accel<0.03&&Math.abs(S.speed)<2)S.speed=0; // ブレーキ停車時の微振動防止
   S.speed=clamp(S.speed,-24,142);
 
   // 走行距離・燃料・燃費
@@ -388,7 +392,7 @@ function step(dt){
     else if(!moving&&accel<0.05)ecoNow=0.7;
   }
   S.eco+=(ecoNow-S.eco)*Math.min(1,dt*2.2);
-  updateEngineAudio();
+  try{updateEngineAudio();}catch(e){}
 }
 
 /* ===== 描画 ===== */
@@ -603,7 +607,7 @@ function hold(btn,prop){
 }
 hold('accelBtn','accelHold');hold('brakeBtn','brakeHold');
 $('startBtn').addEventListener('click',function(){
-  ensureAudio();
+  try{ensureAudio();}catch(e){AC=null;eng=null;}
   if(S.power==='off')startEngine(false);
   else{stopEngine();beep(520,0.15,0.035);}
 });
@@ -673,11 +677,11 @@ function refreshUI(){
 /* ===== メインループ ===== */
 var lastT=performance.now();
 function frame(now){
-  var dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
-  step(dt);
-  draw();
-  refreshUI();
   requestAnimationFrame(frame);
+  var dt=Math.min(0.05,Math.max(0,(now-lastT)/1000));lastT=now;
+  try{step(dt);}catch(e){}
+  try{draw();}catch(e){}
+  try{refreshUI();}catch(e){}
 }
 fitCanvas();
 requestAnimationFrame(frame);
