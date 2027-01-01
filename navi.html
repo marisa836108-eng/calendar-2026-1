@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2DINナビもどき</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:#15181c;color:#e8ecf0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif}
+  body{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:8px}
+  header{width:min(1180px,100%);display:flex;align-items:baseline;gap:14px;padding:2px 4px 8px}
+  header a{color:#9fc7e8;text-decoration:none;font-size:14px}
+  header h1{font-size:17px;margin:0;font-weight:600}
+  header span{color:#8b95a1;font-size:12px}
+  /* ===== 2DIN unit ===== */
+  .unit{width:min(1180px,100%);background:linear-gradient(180deg,#2b2f34,#17191c 60%,#101214);border:1px solid #3a3f45;border-radius:14px;padding:14px 14px 10px;box-shadow:0 10px 30px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08)}
+  .unit-main{display:flex;gap:12px}
+  /* physical buttons */
+  .side{width:92px;flex:0 0 92px;display:flex;flex-direction:column;gap:9px;padding-top:2px}
+  .pbtn{background:linear-gradient(180deg,#3a3f45,#22262b);border:1px solid #4a5058;border-radius:7px;color:#dfe6ee;font-size:12.5px;padding:11px 2px;cursor:pointer;letter-spacing:.04em;box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
+  .pbtn:active{transform:translateY(1px);background:linear-gradient(180deg,#2c3138,#1b1e22)}
+  .pbtn small{display:block;font-size:9px;color:#93a1b0;margin-top:2px;letter-spacing:.14em}
+  .knob-wrap{display:flex;flex-direction:column;align-items:center;gap:5px;margin-top:2px}
+  .knob{width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#565e68,#262b31 65%,#14171a);border:1px solid #4a5058;position:relative;cursor:pointer;box-shadow:0 3px 7px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.18)}
+  .knob::after{content:"";position:absolute;left:50%;top:5px;width:4px;height:15px;margin-left:-2px;border-radius:2px;background:#cfe3f5;transform-origin:2px 26px;transform:rotate(var(--rot,-40deg))}
+  .knob-label{font-size:10px;color:#93a1b0;letter-spacing:.2em}
+  .vol-row{display:flex;gap:6px;width:100%}
+  .vol-row button{flex:1;background:#22262b;border:1px solid #454c55;color:#dfe6ee;border-radius:6px;padding:6px 0;font-size:14px;cursor:pointer}
+  .unit.night .pbtn{color:#bcd9ff;text-shadow:0 0 7px rgba(90,160,255,.85);border-color:#3d5a7d}
+  .unit.night .knob-label,.unit.night .pbtn small{color:#7fb2e8;text-shadow:0 0 6px rgba(90,160,255,.8)}
+  /* screen */
+  .screen-wrap{flex:1;min-width:0}
+  .screen{position:relative;width:100%;aspect-ratio:16/9;background:#000;border:3px solid #050607;border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1px #2c3138}
+  canvas#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  .layer{position:absolute;inset:0;display:none}
+  .layer.on{display:block}
+  /* boot / caution */
+  #boot{background:radial-gradient(ellipse at 50% 42%,#20303f,#0a1118 72%);color:#eaf2f9;text-align:center}
+  #boot .logo{position:absolute;top:34%;left:0;right:0;font-size:clamp(26px,5.2vw,52px);letter-spacing:.34em;font-weight:700;text-indent:.34em}
+  #boot .sub{position:absolute;top:52%;left:0;right:0;font-size:clamp(10px,1.6vw,15px);letter-spacing:.5em;text-indent:.5em;color:#9fc7e8}
+  #boot .bar{position:absolute;left:32%;right:32%;top:66%;height:5px;background:#26384a;border-radius:3px;overflow:hidden}
+  #boot .bar i{display:block;height:100%;width:0;background:#5aa7e8;transition:width .25s}
+  #caution{background:linear-gradient(180deg,#f4f6f8,#dde4ea);color:#1c2733;text-align:center;padding:4.5% 7%}
+  #caution h2{margin:0 0 2.5%;font-size:clamp(15px,2.6vw,26px);color:#b42318;letter-spacing:.14em}
+  #caution p{margin:0 auto;font-size:clamp(11px,1.9vw,18px);line-height:1.75;max-width:640px}
+  .agree{margin-top:4%;background:linear-gradient(180deg,#2f7fc4,#1c5d99);color:#fff;border:1px solid #174a7c;border-radius:8px;font-size:clamp(14px,2.4vw,22px);padding:.55em 2.6em;cursor:pointer;box-shadow:0 3px 7px rgba(0,0,0,.3)}
+  .agree:active{transform:translateY(1px)}
+  /* HUD */
+  .hud{position:absolute;pointer-events:none;font-size:13px}
+  .hud .box{background:rgba(10,18,28,.78);color:#eaf2f9;border:1px solid rgba(140,180,220,.45);border-radius:7px;padding:5px 9px}
+  #hudTop{top:8px;left:8px;display:flex;gap:7px;align-items:center}
+  #clock{font-size:17px;font-weight:700;letter-spacing:.06em}
+  #gpsState{font-size:10.5px;color:#9fd49f}
+  #hudGuide{top:8px;right:8px;max-width:56%;text-align:right}
+  #guideMain{font-size:clamp(13px,2.2vw,20px);font-weight:700}
+  #guideSub{font-size:11.5px;color:#bcd2e6;margin-top:1px}
+  #hudBottom{left:8px;bottom:8px;display:flex;gap:7px;align-items:flex-end}
+  #speedBox{text-align:center;min-width:74px}
+  #speedVal{font-size:27px;font-weight:800;line-height:1}
+  #speedBox small{font-size:10px;color:#bcd2e6}
+  #etaBox{font-size:12px;line-height:1.55}
+  #etaBox b{font-size:15px}
+  #compass{right:8px;bottom:8px;text-align:center}
+  #compass .n{font-size:15px;font-weight:800;color:#ff6b5e}
+  #scaleBar{right:8px;bottom:64px;text-align:right;color:#22303e;font-size:10.5px}
+  .unit.night #scaleBar{color:#cfe0f2}
+  #scaleBar .bar{height:5px;border:1.5px solid currentColor;border-top:none;margin-top:1px}
+  #zoomCtl{position:absolute;right:8px;top:33%;display:flex;flex-direction:column;gap:6px;align-items:center}
+  #zoomCtl button{width:38px;height:38px;border-radius:8px;border:1px solid rgba(120,160,200,.6);background:rgba(12,22,34,.82);color:#eaf2f9;font-size:19px;cursor:pointer}
+  #zoomCtl input{writing-mode:vertical-lr;direction:rtl;width:22px;height:84px;accent-color:#2f7fc4}
+  #recenter{position:absolute;left:8px;bottom:96px;background:rgba(12,22,34,.85);color:#eaf2f9;border:1px solid rgba(120,160,200,.6);border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;display:none}
+  /* panels (menu etc.) */
+  .panel{background:linear-gradient(180deg,#eef2f6,#d7e0e9);color:#1c2733;padding:3.2% 4%;overflow:auto}
+  .unit.night .panel{background:linear-gradient(180deg,#16222f,#0d1620);color:#dbe8f5}
+  .panel h2{margin:0 0 3%;font-size:clamp(15px,2.5vw,24px);letter-spacing:.12em;border-bottom:2px solid #2f7fc4;padding-bottom:1.6%}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .tile{background:linear-gradient(180deg,#ffffff,#e4ebf2);border:1px solid #b9c8d6;border-radius:10px;padding:14px 6px 11px;text-align:center;cursor:pointer;color:#1c2733;box-shadow:0 2px 5px rgba(20,40,60,.16)}
+  .unit.night .tile{background:linear-gradient(180deg,#1d2f42,#142433);border-color:#33506e;color:#dbe8f5}
+  .tile:active{transform:translateY(1px)}
+  .tile .ic{font-size:clamp(22px,4vw,38px);line-height:1.15;color:#1c5d99}
+  .unit.night .tile .ic{color:#7fb2e8}
+  .tile .lb{font-size:clamp(12px,2vw,17px);font-weight:700;margin-top:5px;letter-spacing:.08em}
+  .list{display:flex;flex-direction:column;gap:9px}
+  .rowbtn{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(180deg,#ffffff,#e7eef5);border:1px solid #b9c8d6;border-radius:9px;padding:11px 15px;font-size:clamp(13px,2.1vw,18px);cursor:pointer;color:#1c2733;text-align:left}
+  .unit.night .rowbtn{background:linear-gradient(180deg,#1d2f42,#142433);border-color:#33506e;color:#dbe8f5}
+  .rowbtn small{color:#5c7185;font-size:.78em}
+  .unit.night .rowbtn small{color:#93aec6}
+  .backbtn{margin-top:14px;background:#33475c;color:#fff;border:none;border-radius:8px;padding:9px 26px;font-size:15px;cursor:pointer}
+  .setrow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 4px;border-bottom:1px solid rgba(110,140,170,.35);font-size:clamp(13px,2.1vw,17px)}
+  .setrow input[type=range]{width:46%;accent-color:#2f7fc4}
+  .seg{display:flex;gap:6px}
+  .seg button{border:1px solid #8fb0cc;background:#fff;color:#1c4a73;border-radius:7px;padding:6px 15px;font-size:14px;cursor:pointer}
+  .unit.night .seg button{background:#16283a;color:#bcd9ff;border-color:#33506e}
+  .seg button.sel{background:#2f7fc4;color:#fff;border-color:#1c5d99}
+  /* audio */
+  #audioPanel{background:linear-gradient(180deg,#10161d,#05080c);color:#d9f2ff;text-align:center}
+  #freq{font-size:clamp(34px,7vw,72px);font-weight:800;letter-spacing:.04em;color:#8fe3ff;text-shadow:0 0 16px rgba(70,190,255,.55);margin-top:2%}
+  #freq small{font-size:.34em;color:#7fa8c4}
+  #station{font-size:clamp(13px,2.2vw,19px);color:#bcd9ee;min-height:1.4em}
+  .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:3.5%}
+  .presets button{background:#18222d;border:1px solid #33506e;color:#d9f2ff;border-radius:9px;padding:11px 4px;font-size:clamp(12px,2vw,16px);cursor:pointer}
+  .presets button.sel{border-color:#5aa7e8;background:#1d3550}
+  #tvPanel{background:#0a0e13;color:#cfe0f2;text-align:center;padding-top:9%}
+  #tvPanel .big{font-size:clamp(20px,4vw,38px);letter-spacing:.2em}
+  #tvPanel p{color:#7d93a9;font-size:13px}
+  .info-card{background:rgba(255,255,255,.65);border:1px solid #b9c8d6;border-radius:10px;padding:13px 16px;margin-bottom:11px;font-size:clamp(13px,2.1vw,17px);line-height:1.7}
+  .unit.night .info-card{background:rgba(24,40,58,.8);border-color:#33506e}
+  .info-card b{color:#1c5d99}
+  .unit.night .info-card b{color:#7fb2e8}
+  /* bottom strip */
+  .unit-bottom{display:flex;align-items:center;gap:14px;margin-top:10px;padding:0 2px}
+  .brand{font-size:12px;letter-spacing:.34em;color:#aeb9c4;font-weight:700}
+  .model{font-size:10px;color:#6e7a86;letter-spacing:.12em}
+  .sdslot{margin-left:auto;display:flex;align-items:center;gap:8px;color:#6e7a86;font-size:10px;letter-spacing:.18em}
+  .sdslot .slot{width:118px;height:7px;background:#050607;border:1px solid #33383e;border-radius:3px;box-shadow:inset 0 1px 3px #000}
+  .eject{width:34px;height:15px;background:linear-gradient(180deg,#3a3f45,#22262b);border:1px solid #4a5058;border-radius:4px;color:#aeb9c4;font-size:9px;cursor:pointer}
+  footer{width:min(1180px,100%);color:#7d8794;font-size:11.5px;padding:9px 4px 2px;line-height:1.7}
+  @media (max-width:640px){
+    .side{width:64px;flex-basis:64px;gap:7px}
+    .pbtn{font-size:10.5px;padding:9px 1px}
+    .knob{width:46px;height:46px}
+    .knob::after{transform-origin:2px 18px;height:11px}
+    .unit{padding:9px 9px 8px}
+    .unit-main{gap:8px}
+    #zoomCtl input{display:none}
+    .sdslot .slot{width:64px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">← アプリ一覧</a>
+  <h1>2DINナビもどき</h1>
+  <span>2010年代 純正メモリーナビ風</span>
+</header>
+
+<div class="unit" id="unit">
+  <div class="unit-main">
+    <div class="side">
+      <button class="pbtn" id="btnMenu">MENU<small>MENU</small></button>
+      <button class="pbtn" id="btnHere">現在地<small>MAP</small></button>
+      <button class="pbtn" id="btnDest">目的地<small>DEST</small></button>
+      <button class="pbtn" id="btnAudio">オーディオ<small>AUDIO</small></button>
+      <button class="pbtn" id="btnDayNight">昼／夜<small>DAY/NIGHT</small></button>
+      <div class="knob-wrap">
+        <div class="knob" id="knob" title="音量"></div>
+        <div class="knob-label">VOL <span id="volVal">12</span></div>
+        <div class="vol-row"><button id="volDown">−</button><button id="volUp">＋</button></div>
+      </div>
+    </div>
+
+    <div class="screen-wrap">
+      <div class="screen" id="screen">
+        <canvas id="map"></canvas>
+
+        <!-- HUD -->
+        <div id="hud" class="layer">
+          <div class="hud" id="hudTop">
+            <div class="box" id="clock">--:--</div>
+            <div class="box" id="gpsState">デモ走行中</div>
+          </div>
+          <div class="hud" id="hudGuide">
+            <div class="box">
+              <div id="guideMain">目的地を設定してください</div>
+              <div id="guideSub">MENU → 目的地 から選べます</div>
+            </div>
+          </div>
+          <div class="hud" id="hudBottom">
+            <div class="box" id="speedBox"><div id="speedVal">0</div><small>km/h</small></div>
+            <div class="box" id="etaBox">到着予想 <b id="etaVal">--:--</b><br>残り <b id="remainVal">-- km</b></div>
+          </div>
+          <button id="recenter">現在地へ戻る</button>
+          <div id="zoomCtl">
+            <button id="zoomIn">＋</button>
+            <input type="range" id="zoomSlider" min="0" max="100" value="45">
+            <button id="zoomOut">−</button>
+          </div>
+          <div class="hud" id="scaleBar"><span id="scaleLabel">200m</span><div class="bar" id="scaleBarEl" style="width:80px"></div></div>
+          <div class="hud" id="compass"><div class="box"><div class="n">▲N</div><div id="headingVal" style="font-size:11px">北</div></div></div>
+        </div>
+
+        <!-- boot -->
+        <div id="boot" class="layer on">
+          <div class="logo">NAVI</div>
+          <div class="sub">MEMORY NAVIGATION SYSTEM</div>
+          <div class="bar"><i id="bootBar"></i></div>
+        </div>
+
+        <!-- caution -->
+        <div id="caution" class="layer">
+          <h2>ご注意</h2>
+          <p>安全運転のため、走行中は画面を注視したり<br>操作したりしないでください。<br>交通規制に従って運転してください。</p>
+          <button class="agree" id="agreeBtn">同意する</button>
+        </div>
+
+        <!-- menu -->
+        <div id="menuPanel" class="layer panel">
+          <h2>メニュー</h2>
+          <div class="grid">
+            <button class="tile" data-go="destPanel"><div class="ic">◎</div><div class="lb">目的地</div></button>
+            <button class="tile" data-go="map"><div class="ic">▦</div><div class="lb">地図</div></button>
+            <button class="tile" data-go="infoPanel"><div class="ic">ⓘ</div><div class="lb">情報</div></button>
+            <button class="tile" data-go="audioPanel"><div class="ic">♪</div><div class="lb">オーディオ</div></button>
+            <button class="tile" data-go="tvPanel"><div class="ic">▣</div><div class="lb">テレビ</div></button>
+            <button class="tile" data-go="settingsPanel"><div class="ic">⚙</div><div class="lb">設定</div></button>
+          </div>
+        </div>
+
+        <!-- destination -->
+        <div id="destPanel" class="layer panel">
+          <h2>目的地設定</h2>
+          <div class="list" id="destList"></div>
+          <button class="backbtn" data-go="menuPanel">戻る</button>
+        </div>
+
+        <!-- info -->
+        <div id="infoPanel" class="layer panel">
+          <h2>情報</h2>
+          <div class="info-card" id="annivCard"></div>
+          <div class="info-card" id="fuelCard"></div>
+          <button class="backbtn" data-go="menuPanel">戻る</button>
+        </div>
+
+        <!-- audio -->
+        <div id="audioPanel" class="layer panel">
+          <div style="letter-spacing:.3em;font-size:12px;color:#7fa8c4">FM RADIO</div>
+          <div id="freq">80.0<small> MHz</small></div>
+          <div id="station">TOKYO FM 風</div>
+          <div class="presets" id="presetGrid"></div>
+          <button class="backbtn" data-go="menuPanel">戻る</button>
+        </div>
+
+        <!-- tv -->
+        <div id="tvPanel" class="layer panel">
+          <div class="big">テレビ</div>
+          <p>走行中は映像を表示できません。<br>（もどきなので停車中も映りません）</p>
+          <button class="backbtn" data-go="menuPanel">戻る</button>
+        </div>
+
+        <!-- settings -->
+        <div id="settingsPanel" class="layer panel">
+          <h2>設定</h2>
+          <div class="setrow"><span>音声案内</span>
+            <span class="seg" id="segVoice"><button data-v="1">ON</button><button data-v="0">OFF</button></span></div>
+          <div class="setrow"><span>案内音量</span>
+            <input type="range" id="voiceVol" min="0" max="100" value="80"></div>
+          <div class="setrow"><span>起動時の日付案内</span>
+            <span class="seg" id="segDate"><button data-v="1">ON</button><button data-v="0">OFF</button></span></div>
+          <div class="setrow"><span>画面色</span>
+            <span class="seg" id="segNight"><button data-v="0">昼</button><button data-v="1">夜</button></span></div>
+          <div class="setrow"><span>地図の縮尺</span>
+            <input type="range" id="setZoom" min="0" max="100" value="45"></div>
+          <button class="backbtn" data-go="menuPanel">戻る</button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <div class="unit-bottom">
+    <span class="brand">MEMORY NAVI</span>
+    <span class="model">NSZT-W62G 風・もどき</span>
+    <span class="sdslot">SD <span class="slot"></span><button class="eject" id="ejectBtn">▲</button></span>
+  </div>
+</div>
+
+<footer>
+  地図は架空の街並みの自前描画です（実地図データは使っていません）。GPSが取れる端末では速度・方位に実値を反映し、取れない場合はデモ走行します。
+  位置情報は端末内のみで、送信されません。広告なし。
+</footer>
+
+<script>
+'use strict';
+/* ================= logic (testable) ================= */
+var DESTINATIONS = [
+  { id:'home',    name:'自宅',        note:'登録地点',   x:  420, y:  980 },
+  { id:'utsunomiya', name:'宇都宮駅', note:'栃木県宇都宮市', x: 2650, y:-1750 },
+  { id:'nerima',  name:'練馬駅',      note:'東京都練馬区', x:-2400, y: 1550 },
+  { id:'michinoeki', name:'道の駅 ろまんちっく村', note:'休憩スポット', x: 1500, y: 2350 },
+  { id:'ct',      name:'レクサス店（CT見学）', note:'初代前期 ZWA10', x:-1650, y:-2100 },
+  { id:'gas',     name:'ガソリンスタンド', note:'給油',   x:  900, y: -650 }
+];
+var ANNIVERSARIES = {
+  '1-1':'元日','1-7':'七草','2-3':'節分','2-14':'バレンタインデー','3-3':'ひな祭り',
+  '3-14':'ホワイトデー','4-1':'エイプリルフール','5-5':'こどもの日','6-10':'時の記念日',
+  '7-7':'七夕','8-11':'山の日','9-9':'重陽の節句','10-31':'ハロウィン',
+  '11-15':'七五三','12-24':'クリスマスイブ','12-25':'クリスマス','12-31':'大晦日'
+};
+function anniversaryOf(d){
+  var key = (d.getMonth()+1) + '-' + d.getDate();
+  return ANNIVERSARIES[key] || null;
+}
+function dateAnnouncement(d){
+  var wd = ['日','月','火','水','木','金','土'][d.getDay()];
+  var s = '本日は' + (d.getMonth()+1) + '月' + d.getDate() + '日、' + wd + '曜日です';
+  var a = anniversaryOf(d);
+  if (a) s += '。今日は' + a + 'です';
+  return s;
+}
+/* route: manhattan path snapped to the road grid (roads every 300m) */
+var GRID = 300;
+function snap(v){ return Math.round(v / GRID) * GRID; }
+function makeRoute(from, dest){
+  var pts = [{x:from.x, y:from.y}];
+  var sx = snap(from.x), sy = snap(from.y);
+  var dx = snap(dest.x), dy = snap(dest.y);
+  if (sx !== from.x || sy !== from.y) pts.push({x:sx, y:sy});
+  if (dx !== sx) pts.push({x:dx, y:sy});
+  if (dy !== sy) pts.push({x:dx, y:dy});
+  pts.push({x:dest.x, y:dest.y});
+  /* drop duplicates / collinear */
+  var out = [];
+  for (var i=0;i<pts.length;i++){
+    var p = pts[i], q = out[out.length-1];
+    if (!q || q.x !== p.x || q.y !== p.y) out.push(p);
+  }
+  return out;
+}
+function routeLength(pts){
+  var L = 0;
+  for (var i=1;i<pts.length;i++) L += Math.hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y);
+  return L;
+}
+function turnDirection(a, b, c){
+  var v1x = b.x-a.x, v1y = b.y-a.y, v2x = c.x-b.x, v2y = c.y-b.y;
+  var cross = v1x*v2y - v1y*v2x;
+  if (Math.abs(cross) < 1) return '直進';
+  return cross > 0 ? '左方向' : '右方向'; /* y grows southward on screen */
+}
+function guidanceText(distToTurn, dir, isFinal){
+  if (isFinal) return 'まもなく目的地周辺です';
+  var d = distToTurn >= 950 ? 'およそ' + (Math.round(distToTurn/100)/10) + 'キロ先'
+        : distToTurn >= 80 ? 'およそ' + Math.round(distToTurn/50)*50 + 'メートル先'
+        : 'まもなく';
+  return d + '、' + dir + 'です';
+}
+function headingName(deg){
+  var names = ['北','北東','東','南東','南','南西','西','北西'];
+  return names[Math.round(((deg % 360)+360)%360 / 45) % 8];
+}
+var NaviLogic = { DESTINATIONS:DESTINATIONS, makeRoute:makeRoute, routeLength:routeLength,
+  turnDirection:turnDirection, guidanceText:guidanceText, headingName:headingName,
+  anniversaryOf:anniversaryOf, dateAnnouncement:dateAnnouncement, snap:snap };
+if (typeof window !== 'undefined') window.NaviLogic = NaviLogic;
+
+/* ================= app ================= */
+(function(){
+  function $(id){ return document.getElementById(id); }
+  var store = {
+    get:function(k,d){ try{ var v=localStorage.getItem('naviModoki.'+k); return v===null?d:JSON.parse(v);}catch(e){return d;} },
+    set:function(k,v){ try{ localStorage.setItem('naviModoki.'+k, JSON.stringify(v)); }catch(e){} }
+  };
+  var S = {
+    night: store.get('night', false),
+    voice: store.get('voice', true),
+    voiceVol: store.get('voiceVol', 80),
+    dateAnnounce: store.get('dateAnnounce', true),
+    zoom: store.get('zoom', 45),          /* 0..100 */
+    volume: store.get('volume', 12),      /* 0..30 */
+    freq: store.get('freq', 80.0),
+    agreed: false,
+    car: { x:0, y:0, heading:0, speed:0 }, /* meters, deg (0=N), km/h */
+    gps: false, gpsSpeed:null, gpsHeading:null,
+    follow: true, panX:0, panY:0,
+    route: null, dest: null, segIdx:0, segT:0,
+    announced: {}, arrived:false,
+    tripKm: store.get('tripKm', 263.9)
+  };
+  var canvas = $('map'), ctx = canvas.getContext('2d');
+  var audio = null;
+  function ensureAudio(){
+    if (audio) { if (audio.resume) audio.resume(); return audio; }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audio = new AC();
+    } catch(e){ audio = null; }
+    return audio;
+  }
+  function chime(){
+    var ac = ensureAudio(); if (!ac) return;
+    try{
+      var t = ac.currentTime, g = ac.createGain();
+      g.gain.value = 0.0001; g.connect(ac.destination);
+      var vol = 0.02 + (S.volume/30)*0.16;
+      g.gain.exponentialRampToValueAtTime(vol, t+0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t+1.1);
+      [880, 1318].forEach(function(f,i){
+        var o = ac.createOscillator(); o.type='sine'; o.frequency.value=f;
+        o.connect(g); o.start(t + i*0.16); o.stop(t + 1.15);
+      });
+    }catch(e){}
+  }
+  function beep(){
+    var ac = ensureAudio(); if (!ac) return;
+    try{
+      var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type='square'; o.frequency.value=1560;
+      g.gain.value = 0.015 + (S.volume/30)*0.05;
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t+0.07);
+    }catch(e){}
+  }
+  function speak(text){
+    if (!S.voice) return;
+    try{
+      if (!window.speechSynthesis) return;
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP'; u.rate = 1.02;
+      u.volume = Math.max(0, Math.min(1, (S.voiceVol/100) * (0.25 + S.volume/30*0.75)));
+      var vs = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      for (var i=0;i<vs.length;i++){ if (vs[i].lang && vs[i].lang.indexOf('ja')===0){ u.voice=vs[i]; break; } }
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+
+  /* ---------- screens ---------- */
+  var PANELS = ['menuPanel','destPanel','infoPanel','audioPanel','tvPanel','settingsPanel'];
+  function show(id){
+    $('boot').classList.toggle('on', id==='boot');
+    $('caution').classList.toggle('on', id==='caution');
+    PANELS.forEach(function(p){ $(p).classList.toggle('on', p===id); });
+    $('hud').classList.toggle('on', id==='map');
+  }
+  document.querySelectorAll('[data-go]').forEach(function(el){
+    el.addEventListener('click', function(){ beep(); show(el.getAttribute('data-go')); });
+  });
+  $('btnMenu').addEventListener('click', function(){ if(!S.agreed) return; beep(); show('menuPanel'); });
+  $('btnHere').addEventListener('click', function(){ if(!S.agreed) return; beep(); S.follow=true; $('recenter').style.display='none'; show('map'); });
+  $('btnDest').addEventListener('click', function(){ if(!S.agreed) return; beep(); show('destPanel'); });
+  $('btnAudio').addEventListener('click', function(){ if(!S.agreed) return; beep(); show('audioPanel'); });
+  $('btnDayNight').addEventListener('click', function(){ beep(); setNight(!S.night); });
+  $('ejectBtn').addEventListener('click', function(){ beep(); });
+
+  /* boot sequence */
+  var bootPct = 0;
+  var bootTimer = setInterval(function(){
+    bootPct += 14 + Math.random()*16;
+    if (bootPct >= 100){ bootPct = 100; clearInterval(bootTimer);
+      setTimeout(function(){ show('caution'); }, 260); }
+    $('bootBar').style.width = bootPct + '%';
+  }, 190);
+
+  $('agreeBtn').addEventListener('click', function(){
+    S.agreed = true;
+    chime();
+    show('map');
+    if (S.dateAnnounce) setTimeout(function(){ speak(dateAnnouncement(new Date())); }, 650);
+    startGps();
+  });
+
+  /* ---------- settings ---------- */
+  function setNight(n){
+    S.night = !!n; store.set('night', S.night);
+    $('unit').classList.toggle('night', S.night);
+    segSync('segNight', S.night ? '1' : '0');
+  }
+  function segSync(id, val){
+    document.querySelectorAll('#'+id+' button').forEach(function(b){
+      b.classList.toggle('sel', b.getAttribute('data-v') === String(val));
+    });
+  }
+  function segWire(id, fn){
+    document.querySelectorAll('#'+id+' button').forEach(function(b){
+      b.addEventListener('click', function(){ beep(); fn(b.getAttribute('data-v')); });
+    });
+  }
+  segWire('segVoice', function(v){ S.voice = v==='1'; store.set('voice', S.voice); segSync('segVoice', v); });
+  segWire('segDate', function(v){ S.dateAnnounce = v==='1'; store.set('dateAnnounce', S.dateAnnounce); segSync('segDate', v); });
+  segWire('segNight', function(v){ setNight(v==='1'); });
+  $('voiceVol').value = S.voiceVol;
+  $('voiceVol').addEventListener('input', function(){ S.voiceVol = +this.value; store.set('voiceVol', S.voiceVol); });
+  segSync('segVoice', S.voice ? '1' : '0');
+  segSync('segDate', S.dateAnnounce ? '1' : '0');
+  setNight(S.night);
+
+  /* volume knob */
+  function setVolume(v){
+    S.volume = Math.max(0, Math.min(30, v)); store.set('volume', S.volume);
+    $('volVal').textContent = S.volume;
+    $('knob').style.setProperty('--rot', (-135 + S.volume/30*270) + 'deg');
+  }
+  $('volUp').addEventListener('click', function(){ setVolume(S.volume+1); beep(); });
+  $('volDown').addEventListener('click', function(){ setVolume(S.volume-1); beep(); });
+  $('knob').addEventListener('click', function(){ setVolume(S.volume >= 30 ? 0 : S.volume+2); beep(); });
+  setVolume(S.volume);
+
+  /* ---------- destinations ---------- */
+  var destList = $('destList');
+  DESTINATIONS.forEach(function(d){
+    var b = document.createElement('button');
+    b.className = 'rowbtn';
+    b.innerHTML = '<span>' + d.name + '</span><small>' + d.note + '</small>';
+    b.addEventListener('click', function(){ setDestination(d); });
+    destList.appendChild(b);
+  });
+  function setDestination(d){
+    beep();
+    S.dest = d;
+    S.route = makeRoute(S.car, d);
+    S.segIdx = 0; S.announced = {}; S.arrived = false;
+    show('map');
+    var km = routeLength(S.route)/1000;
+    $('guideMain').textContent = d.name + ' へ案内を開始します';
+    $('guideSub').textContent = '距離 約' + km.toFixed(1) + 'km';
+    speak('目的地を設定しました。' + d.name + 'へ案内を開始します');
+  }
+
+  /* ---------- info / audio ---------- */
+  function refreshInfo(){
+    var now = new Date();
+    var a = anniversaryOf(now);
+    $('annivCard').innerHTML = '<b>' + dateAnnouncement(now) + '</b>' +
+      (a ? '' : '<br>今日は特に記念日の登録はありません。昔の純正ナビは毎朝教えてくれました。');
+    $('fuelCard').innerHTML = '平均燃費 <b>21.4 km/L</b>　航続可能距離 <b>約 412 km</b><br>' +
+      'トリップ <b>' + S.tripKm.toFixed(1) + ' km</b>（デモ値）';
+  }
+  refreshInfo();
+  var STATIONS = [
+    {f:76.1,n:'InterFM 風'},{f:78.0,n:'bayfm 風'},{f:80.0,n:'TOKYO FM 風'},
+    {f:81.3,n:'J-WAVE 風'},{f:82.5,n:'NHK-FM 風'},{f:84.7,n:'FMヨコハマ 風'}
+  ];
+  var presetGrid = $('presetGrid');
+  STATIONS.forEach(function(st, i){
+    var b = document.createElement('button');
+    b.textContent = (i+1) + '　' + st.f.toFixed(1);
+    if (Math.abs(st.f - S.freq) < 0.05) b.className = 'sel';
+    b.addEventListener('click', function(){
+      beep(); S.freq = st.f; store.set('freq', S.freq);
+      $('freq').innerHTML = st.f.toFixed(1) + '<small> MHz</small>';
+      $('station').textContent = st.n;
+      presetGrid.querySelectorAll('button').forEach(function(x){ x.classList.remove('sel'); });
+      b.classList.add('sel');
+    });
+    presetGrid.appendChild(b);
+  });
+  (function(){
+    var cur = STATIONS.filter(function(s){ return Math.abs(s.f - S.freq) < 0.05; })[0] || STATIONS[2];
+    $('freq').innerHTML = cur.f.toFixed(1) + '<small> MHz</small>';
+    $('station').textContent = cur.n;
+  })();
+
+  /* ---------- GPS (real speed/heading when available) ---------- */
+  function startGps(){
+    try{
+      if (!navigator.geolocation) return;
+      navigator.geolocation.watchPosition(function(p){
+        S.gps = true;
+        S.gpsSpeed = (p.coords.speed != null && !isNaN(p.coords.speed)) ? p.coords.speed*3.6 : null;
+        S.gpsHeading = (p.coords.heading != null && !isNaN(p.coords.heading)) ? p.coords.heading : null;
+        $('gpsState').textContent = 'GPS受信中';
+      }, function(){ S.gps = false; $('gpsState').textContent = 'デモ走行中'; },
+      { enableHighAccuracy:true, maximumAge:2000, timeout:8000 });
+    }catch(e){}
+  }
+
+  /* ---------- map rendering ---------- */
+  function seededRand(seed){
+    var s = seed % 2147483647; if (s <= 0) s += 2147483646;
+    return function(){ s = s * 16807 % 2147483647; return (s - 1) / 2147483646; };
+  }
+  var PLACES = [
+    {n:'中央町',x:-450,y:-450},{n:'駅前',x:750,y:-150},{n:'桜台',x:-1050,y:750},
+    {n:'本町',x:150,y:1050},{n:'緑ヶ丘',x:1350,y:450},{n:'川辺',x:-750,y:-1350},
+    {n:'工業団地',x:1950,y:-1050},{n:'大学前',x:-1950,y:-150},{n:'港町',x:1050,y:1950},
+    {n:'中央公園',x:-150,y:-1050,park:true},{n:'総合病院',x:1650,y:1350},{n:'市役所',x:-1350,y:1650}
+  ];
+  function metersPerPixel(){
+    /* zoom 0..100 -> 6.0 .. 0.55 m/px */
+    return 6.0 * Math.pow(0.55/6.0, S.zoom/100);
+  }
+  function resize(){
+    var r = canvas.parentElement.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(320, Math.round(r.width * dpr));
+    canvas.height = Math.max(180, Math.round(r.height * dpr));
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function(){ setTimeout(resize, 120); });
+  resize();
+
+  function draw(){
+    var W = canvas.width, H = canvas.height;
+    var mpp = metersPerPixel() * (W / Math.max(320, canvas.parentElement.getBoundingClientRect().width));
+    var cx = S.follow ? S.car.x : S.panX;
+    var cy = S.follow ? S.car.y : S.panY;
+    function X(wx){ return W/2 + (wx - cx)/mpp; }
+    function Y(wy){ return H/2 + (wy - cy)/mpp; }
+    var night = S.night;
+    ctx.fillStyle = night ? '#101c26' : '#e9e4d2';
+    ctx.fillRect(0,0,W,H);
+
+    var left = cx - W/2*mpp, right = cx + W/2*mpp, top = cy - H/2*mpp, bottom = cy + H/2*mpp;
+
+    /* city blocks */
+    var bx0 = Math.floor(left/GRID)*GRID, by0 = Math.floor(top/GRID)*GRID;
+    for (var bx = bx0; bx < right; bx += GRID){
+      for (var by = by0; by < bottom; by += GRID){
+        var rnd = seededRand(Math.abs((bx/GRID)*73856093 ^ (by/GRID)*19349663) + 7);
+        var n = 3 + Math.floor(rnd()*4);
+        for (var i=0;i<n;i++){
+          var bw = 40 + rnd()*90, bh = 40 + rnd()*90;
+          var px = bx + 26 + rnd()*(GRID-52-bw), py = by + 26 + rnd()*(GRID-52-bh);
+          var park = rnd() < 0.10;
+          ctx.fillStyle = park ? (night ? '#14301f' : '#b7d9a8')
+                               : (night ? '#1a2a38' : (rnd()<0.5 ? '#ded5bd' : '#e3dcc6'));
+          ctx.fillRect(X(px), Y(py), bw/mpp, bh/mpp);
+        }
+      }
+    }
+    /* river (diagonal band) */
+    ctx.strokeStyle = night ? '#173a55' : '#a8cdea';
+    ctx.lineWidth = 90/mpp; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(X(left-200), Y(top + (left-200)*0.35 + 900));
+    ctx.lineTo(X(right+200), Y(top + (right+200)*0.35 + 900));
+    ctx.stroke();
+    /* railway */
+    ctx.strokeStyle = night ? '#5a6a78' : '#8a8f96';
+    ctx.lineWidth = Math.max(1.5, 5/mpp);
+    ctx.setLineDash([14/mpp*2, 9/mpp*2]);
+    ctx.beginPath(); ctx.moveTo(X(left-100), Y(-900)); ctx.lineTo(X(right+100), Y(-900)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* roads: minor grid, then major every 900m */
+    function roadSet(step, widthM, color, edge){
+      ctx.lineCap = 'butt';
+      for (var pass=0; pass<2; pass++){
+        ctx.strokeStyle = pass===0 ? edge : color;
+        ctx.lineWidth = Math.max(1, (widthM + (pass===0?5:0))/mpp);
+        ctx.beginPath();
+        for (var x = Math.floor(left/step)*step; x <= right; x += step){
+          ctx.moveTo(X(x), 0); ctx.lineTo(X(x), H);
+        }
+        for (var y = Math.floor(top/step)*step; y <= bottom; y += step){
+          ctx.moveTo(0, Y(y)); ctx.lineTo(W, Y(y));
+        }
+        ctx.stroke();
+      }
+    }
+    roadSet(GRID, 17, night ? '#2c3e4f' : '#ffffff', night ? '#1c2b3a' : '#c9c2ab');
+    roadSet(900, 30, night ? '#3d5468' : '#ffe9a8', night ? '#24384a' : '#d9b95c');
+
+    /* route */
+    if (S.route && S.route.length > 1){
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.lineWidth = Math.max(5, 15/mpp);
+      ctx.beginPath();
+      S.route.forEach(function(p,i){ i ? ctx.lineTo(X(p.x),Y(p.y)) : ctx.moveTo(X(p.x),Y(p.y)); });
+      ctx.stroke();
+      ctx.strokeStyle = night ? '#7d6bff' : '#5b3df0';
+      ctx.lineWidth = Math.max(3.5, 10/mpp);
+      ctx.beginPath();
+      S.route.forEach(function(p,i){ i ? ctx.lineTo(X(p.x),Y(p.y)) : ctx.moveTo(X(p.x),Y(p.y)); });
+      ctx.stroke();
+      /* destination flag */
+      var d = S.route[S.route.length-1];
+      ctx.fillStyle = '#d92d20';
+      ctx.beginPath(); ctx.arc(X(d.x), Y(d.y), Math.max(6, 13/mpp), 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold ' + Math.max(10, 15/mpp) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('G', X(d.x), Y(d.y)+1);
+    }
+
+    /* place labels */
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    PLACES.forEach(function(p){
+      var px = X(p.x), py = Y(p.y);
+      if (px < -60 || px > W+60 || py < -30 || py > H+30) return;
+      ctx.font = (p.park ? '' : 'bold ') + Math.max(11, 26/mpp) + 'px sans-serif';
+      ctx.fillStyle = night ? 'rgba(210,228,245,.92)' : 'rgba(52,64,78,.92)';
+      ctx.fillText(p.n, px, py);
+    });
+    if (S.dest){
+      ctx.font = 'bold ' + Math.max(12, 30/mpp) + 'px sans-serif';
+      ctx.fillStyle = night ? '#ffb3ab' : '#b42318';
+      ctx.fillText(S.dest.name, X(S.dest.x), Y(S.dest.y) - Math.max(16, 34/mpp));
+    }
+
+    /* car marker */
+    var carX = X(S.car.x), carY = Y(S.car.y);
+    ctx.fillStyle = 'rgba(40,120,220,.18)';
+    ctx.beginPath(); ctx.arc(carX, carY, Math.max(16, 42/mpp), 0, Math.PI*2); ctx.fill();
+    ctx.save();
+    ctx.translate(carX, carY);
+    ctx.rotate(S.car.heading * Math.PI/180);
+    var s = Math.max(11, 30/mpp);
+    ctx.fillStyle = '#1c6fd9';
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -s); ctx.lineTo(s*0.62, s*0.8); ctx.lineTo(0, s*0.38); ctx.lineTo(-s*0.62, s*0.8);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    /* scale bar label */
+    var target = 90 * mpp; /* meters in ~90 css px */
+    var steps = [50,100,200,500,1000,2000];
+    var best = steps[0];
+    steps.forEach(function(v){ if (Math.abs(v-target) < Math.abs(best-target)) best = v; });
+    $('scaleLabel').textContent = best >= 1000 ? (best/1000) + 'km' : best + 'm';
+    $('scaleBarEl').style.width = Math.round(best / mpp / (W / Math.max(320, canvas.parentElement.getBoundingClientRect().width))) + 'px';
+  }
+
+  /* ---------- demo driving + guidance ---------- */
+  function remainingRoute(){
+    if (!S.route) return null;
+    var pts = S.route, total = 0;
+    var cur = {x:S.car.x, y:S.car.y};
+    for (var i = S.segIdx+1; i < pts.length; i++){
+      total += Math.hypot(pts[i].x-cur.x, pts[i].y-cur.y);
+      cur = pts[i];
+    }
+    return total;
+  }
+  function updateGuidance(){
+    if (!S.route || !S.dest) return;
+    var remain = remainingRoute();
+    var etaMin = remain / 1000 / 32 * 60; /* avg 32km/h */
+    var eta = new Date(Date.now() + etaMin*60000);
+    $('etaVal').textContent = eta.getHours() + ':' + ('0'+eta.getMinutes()).slice(-2);
+    $('remainVal').textContent = remain >= 1000 ? (remain/1000).toFixed(1)+' km' : Math.round(remain)+' m';
+    if (remain < 45){
+      if (!S.arrived){
+        S.arrived = true;
+        $('guideMain').textContent = '目的地周辺に到着しました';
+        $('guideSub').textContent = S.dest.name;
+        speak('目的地周辺に到着しました。お疲れさまでした');
+      }
+      return;
+    }
+    var pts = S.route, next = pts[S.segIdx+1];
+    if (!next) return;
+    var distTurn = Math.hypot(next.x-S.car.x, next.y-S.car.y);
+    var isFinal = (S.segIdx+2 >= pts.length);
+    var dir = isFinal ? '' : turnDirection(pts[S.segIdx], next, pts[S.segIdx+2]);
+    var text = guidanceText(distTurn, dir, isFinal);
+    $('guideMain').textContent = text;
+    $('guideSub').textContent = S.dest.name + ' まで ' +
+      (remain >= 1000 ? (remain/1000).toFixed(1)+'km' : Math.round(remain)+'m');
+    [300, 100].forEach(function(th){
+      var key = S.segIdx + ':' + th;
+      if (distTurn <= th && distTurn > th-70 && !S.announced[key] && !isFinal){
+        S.announced[key] = true;
+        speak(guidanceText(th, dir, false));
+      }
+    });
+  }
+  var lastT = performance.now();
+  function tick(now){
+    var dt = Math.min(0.1, (now - lastT)/1000); lastT = now;
+    if (S.agreed){
+      /* demo drive along route, or gentle free drive north-east roads */
+      var targetSpeed = 0;
+      if (S.route && !S.arrived){
+        var pts = S.route, next = pts[S.segIdx+1];
+        if (next){
+          var dx = next.x - S.car.x, dy = next.y - S.car.y;
+          var dist = Math.hypot(dx, dy);
+          targetSpeed = dist < 160 ? 22 : 42;
+          var step = targetSpeed/3.6 * dt;
+          if (dist <= Math.max(step, 2)){
+            S.car.x = next.x; S.car.y = next.y; S.segIdx++;
+          } else {
+            S.car.x += dx/dist*step; S.car.y += dy/dist*step;
+          }
+          S.car.heading = (Math.atan2(dx, -dy)*180/Math.PI + 360) % 360;
+          S.tripKm += step/1000;
+        }
+      } else if (!S.route){
+        targetSpeed = 30;
+        S.car.y -= targetSpeed/3.6 * dt;
+        S.car.heading = 0;
+        if (S.car.y < -2700) S.car.y = 2700;
+      }
+      S.car.speed += (targetSpeed - S.car.speed) * Math.min(1, dt*1.6);
+      updateGuidance();
+    }
+    /* HUD values: real GPS speed/heading when available */
+    var dispSpeed = (S.gps && S.gpsSpeed != null) ? S.gpsSpeed : S.car.speed;
+    var dispHeading = (S.gps && S.gpsHeading != null) ? S.gpsHeading : S.car.heading;
+    $('speedVal').textContent = Math.round(dispSpeed);
+    $('headingVal').textContent = headingName(dispHeading);
+    draw();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  /* clock */
+  function clock(){
+    var d = new Date();
+    $('clock').textContent = d.getHours() + ':' + ('0'+d.getMinutes()).slice(-2);
+  }
+  clock(); setInterval(clock, 5000);
+
+  /* ---------- zoom / pan ---------- */
+  function setZoom(z){
+    S.zoom = Math.max(0, Math.min(100, z)); store.set('zoom', S.zoom);
+    $('zoomSlider').value = S.zoom; $('setZoom').value = S.zoom;
+  }
+  $('zoomIn').addEventListener('click', function(){ beep(); setZoom(S.zoom+12); });
+  $('zoomOut').addEventListener('click', function(){ beep(); setZoom(S.zoom-12); });
+  $('zoomSlider').addEventListener('input', function(){ setZoom(+this.value); });
+  $('setZoom').addEventListener('input', function(){ setZoom(+this.value); });
+  setZoom(S.zoom);
+
+  var drag = null;
+  canvas.addEventListener('pointerdown', function(e){
+    drag = { x:e.clientX, y:e.clientY, panX: S.follow ? S.car.x : S.panX, panY: S.follow ? S.car.y : S.panY };
+    canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', function(e){
+    if (!drag) return;
+    var mpp = metersPerPixel();
+    S.panX = drag.panX - (e.clientX - drag.x) * mpp;
+    S.panY = drag.panY - (e.clientY - drag.y) * mpp;
+    if (Math.abs(e.clientX-drag.x) + Math.abs(e.clientY-drag.y) > 6){
+      S.follow = false; $('recenter').style.display = 'block';
+    }
+  });
+  canvas.addEventListener('pointerup', function(){ drag = null; });
+  canvas.addEventListener('pointercancel', function(){ drag = null; });
+  $('recenter').addEventListener('click', function(){
+    beep(); S.follow = true; $('recenter').style.display = 'none';
+  });
+})();
+</script>
+</body>
+</html>
