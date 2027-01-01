@@ -585,9 +585,9 @@ function draw(){
     const [x1,y1]=polar(centerX,cy,centerR-(major?42:34),d),[x2,y2]=polar(centerX,cy,centerR-17,d);
     ctx.strokeStyle=on?(v>=100?'#ffd7d4':ink):mut;ctx.lineWidth=major?4:2;
     ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
-    if(major){const [tx,ty]=polar(centerX,cy,centerR-74,d);text(String(v),tx,ty,v===0?27:25,ink);}
+    if(major){const [tx,ty]=polar(centerX,cy,centerR-72,d);text(String(v),tx,ty,v>=100?20:(v===0?25:23),ink);}
   }
-  text('km/h',centerX,cy-centerR*.43,19,mut);
+  text('km/h',centerX,cy-centerR*.30,16,mut);
   const speedVal=S.sweep>0?S.sweep*220:S.speed;
   needle(centerX,cy,centerR-52,-125+MeterLogic.clamp(speedVal,0,220)/220*250,on?'#ffffff':'#556273',7);
   ctx.fillStyle='#05070a';ctx.beginPath();ctx.arc(centerX,cy,centerR*.16,0,7);ctx.fill();
