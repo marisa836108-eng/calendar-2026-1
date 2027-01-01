@@ -11,7 +11,7 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:#101216; color:#f2f0eb;
     font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
-  main { max-width:860px; margin:0 auto; padding:24px 18px 44px; }
+  main { max-width:860px; margin:0 auto; padding:24px 12px 44px; overflow-x:hidden; }
   a.back { color:#fff; text-decoration:none; font-size:14px; }
   h1 { font-size:30px; margin:14px 0 6px; }
   .badge { display:inline-block; font-size:11px; font-weight:700; color:#fff; background:#d64541;
@@ -32,9 +32,13 @@
   .btn:disabled { opacity:.45; cursor:default; }
   #screenWrap { touch-action:none; background:#000; border:1px solid #333845; border-radius:12px; overflow:hidden;
     min-height:240px; display:flex; align-items:center; justify-content:center; }
-  #screen { position:relative; }
-  #screen canvas { display:block; max-width:100%; height:auto; image-rendering:pixelated; }
-  #screen > div { white-space:pre; font:14px monospace; line-height:14px; color:#ddd; }
+  #screen { position:relative; width:100%; max-width:100%; overflow:hidden; }
+  #screen canvas { display:block; width:100% !important; max-width:100% !important; height:auto !important; image-rendering:pixelated; }
+  #screen > div { white-space:pre; font:14px monospace; line-height:14px; color:#ddd;
+    transform-origin:top left; }
+  @media (max-width:700px) {
+    #screen > div { font-size:7px; line-height:8px; }
+  }
   #screenPlaceholder { color:#6b7280; padding:60px 16px; text-align:center; font-size:14px; line-height:1.8; }
   #log { background:#0a0b0e; border:1px solid #333845; border-radius:12px; padding:14px;
     font:12px/1.7 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; word-break:break-all;
@@ -486,7 +490,7 @@
     else if (wrap.requestFullscreen) wrap.requestFullscreen();
   });
 })();
-  log('ページ準備OK（v6・ファンクションキー付き）。組み込みISOで起動を押してください。');
+  log('ページ準備OK（v7・画面フィット修正）。組み込みISOで起動を押してください。');
 </script>
 </body>
 </html>
