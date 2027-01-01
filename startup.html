@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>起動音シミュレーター</title>
+<style>
+  :root{--bg:#101418;--panel:#1a2129;--panel2:#222b36;--ink:#e8eef4;--mut:#9fb0c0;--acc:#ffb020;--red:#ff4b4b;--grn:#37d67a;--blu:#4db2ff;--line:#33404e}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+  header{display:flex;align-items:baseline;gap:14px;padding:12px 16px 4px;flex-wrap:wrap}
+  header a{color:var(--blu);text-decoration:none;font-size:15px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--mut);font-size:12px;width:100%}
+  main{padding:10px 14px 28px;max-width:1180px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:300px 1fr;gap:14px}
+  @media (max-width:760px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--mut);letter-spacing:.08em}
+  /* key cylinder */
+  .keywrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .cylinder{position:relative;width:210px;height:210px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#4a5866,#232c36 55%,#141a21);
+    border:3px solid #55636f;box-shadow:0 8px 24px rgba(0,0,0,.55),inset 0 2px 6px rgba(255,255,255,.25)}
+  .cylinder .pos{position:absolute;font-size:12px;font-weight:700;color:var(--mut);transform:translate(-50%,-50%)}
+  .cylinder .pos.on{color:var(--acc);text-shadow:0 0 8px rgba(255,176,32,.8)}
+  .knob{position:absolute;left:50%;top:50%;width:104px;height:104px;border-radius:50%;
+    transform:translate(-50%,-50%) rotate(var(--rot,-60deg));transition:transform .35s cubic-bezier(.3,1.4,.5,1);
+    background:radial-gradient(circle at 38% 32%,#5b6a78,#2a333e 60%,#171e26);
+    border:2px solid #6a7885;box-shadow:0 4px 14px rgba(0,0,0,.6);cursor:pointer;touch-action:none;user-select:none}
+  .knob::before{content:"";position:absolute;left:50%;top:6px;width:8px;height:30px;border-radius:4px;
+    background:var(--acc);transform:translateX(-50%);box-shadow:0 0 8px rgba(255,176,32,.7)}
+  .knob::after{content:"";position:absolute;left:50%;top:50%;width:34px;height:34px;border-radius:50%;
+    transform:translate(-50%,-50%);background:radial-gradient(circle at 40% 35%,#78858f,#39434e);border:2px solid #59656f}
+  .keybtns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;
+    padding:11px 6px;font-size:14px;font-weight:700;cursor:pointer;touch-action:none;user-select:none}
+  button:active{filter:brightness(1.35)}
+  button.sel{border-color:var(--acc);color:var(--acc)}
+  button.start{border-color:#7a3a3a;color:#ffb3b3}
+  .state{font-size:13px;color:var(--mut);text-align:center;min-height:18px}
+  .state b{color:var(--ink)}
+  /* warning lamps */
+  .lamps{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .lamp{font-size:11px;font-weight:700;padding:5px 8px;border-radius:7px;background:#141a21;color:#3d4a57;border:1px solid #232c36}
+  .lamp.on-red{color:#fff;background:#8f1d1d;border-color:var(--red);box-shadow:0 0 9px rgba(255,75,75,.65)}
+  .lamp.on-amber{color:#231a00;background:var(--acc);border-color:var(--acc);box-shadow:0 0 9px rgba(255,176,32,.6)}
+  .lamp.on-green{color:#06280f;background:var(--grn);border-color:var(--grn);box-shadow:0 0 9px rgba(55,214,122,.6)}
+  /* devices */
+  .devices{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  @media (max-width:980px){.devices{grid-template-columns:1fr}}
+  .screen{position:relative;border-radius:10px;overflow:hidden;background:#05080b;border:2px solid #2c3742;aspect-ratio:16/10}
+  .screen .off{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#33414f;font-size:13px}
+  .screen .view{position:absolute;inset:0;opacity:0;transition:opacity .4s}
+  .screen.live .view{opacity:1}.screen.live .off{display:none}
+  /* dashcam view */
+  .camview{background:linear-gradient(#7fb2d9 0 42%,#5d7a52 42% 55%,#3c4147 55% 100%)}
+  .camview::before{content:"";position:absolute;left:50%;bottom:0;width:46%;height:46%;transform:translateX(-50%);
+    background:linear-gradient(90deg,transparent 48%,#f5f5f5 48% 52%,transparent 52%),#43484f;
+    clip-path:polygon(38% 0,62% 0,100% 100%,0 100%)}
+  .rec{position:absolute;top:8px;left:10px;font-size:13px;font-weight:800;color:#fff;text-shadow:0 1px 3px #000}
+  .rec i{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--red);margin-right:5px;vertical-align:-1px}
+  .rec.blink i{animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{50%{opacity:.12}}
+  .camtime{position:absolute;right:10px;bottom:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+  .cammsg{position:absolute;left:10px;bottom:8px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000}
+  /* navi view */
+  .naviview{background:#e9e2cf;color:#24303c}
+  .naviview::before{content:"";position:absolute;inset:0;
+    background:
+      linear-gradient(24deg,transparent 46%,#fff 46% 54%,transparent 54%),
+      linear-gradient(-38deg,transparent 60%,#f7c948 60% 66%,transparent 66%),
+      linear-gradient(90deg,transparent 70%,#bcd7f0 70% 78%,transparent 78%),
+      linear-gradient(0deg,transparent 30%,#fff 30% 35%,transparent 35%)}
+  .naviboot{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#0d1520;color:#cfe3f5}
+  .naviboot .logo{font-size:24px;font-weight:800;letter-spacing:.14em}
+  .naviboot .bar{width:56%;height:5px;border-radius:3px;background:#22303f;overflow:hidden}
+  .naviboot .bar i{display:block;height:100%;width:0;background:var(--blu);transition:width .3s}
+  .navimsg{position:absolute;left:0;right:0;bottom:0;background:rgba(13,21,32,.88);color:#eaf3fb;
+    font-size:13px;padding:7px 10px;min-height:32px}
+  .naviclock{position:absolute;top:8px;right:10px;font-size:15px;font-weight:800;color:#24303c;
+    background:rgba(255,255,255,.75);border-radius:7px;padding:2px 8px;font-variant-numeric:tabular-nums}
+  /* etc view */
+  .etcview{background:linear-gradient(160deg,#1c2733,#0d1319);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#dbe7f2}
+  .etcview .etc-logo{font-size:22px;font-weight:800;letter-spacing:.2em}
+  .etcview .etc-status{font-size:13px;color:var(--mut);text-align:center;padding:0 10px}
+  .etcview .etc-lamp{width:14px;height:14px;border-radius:50%;background:#33414f}
+  .etcview .etc-lamp.ok{background:var(--grn);box-shadow:0 0 10px rgba(55,214,122,.8)}
+  .etcview .etc-lamp.ng{background:var(--red);box-shadow:0 0 10px rgba(255,75,75,.8)}
+  .devctl{margin-top:10px;display:grid;gap:8px;font-size:13px}
+  .devctl label{display:flex;align-items:center;gap:8px;color:var(--mut)}
+  .devctl input[type=range]{flex:1}
+  .devctl .val{width:44px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .filebtn{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+    padding:7px 10px;font-size:12px;color:var(--ink);cursor:pointer}
+  .fname{font-size:11px;color:var(--mut);word-break:break-all}
+  /* controls */
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .row label{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--mut)}
+  .row input[type=range]{width:130px}
+  #accelBtn{flex:1;min-width:150px;padding:16px;font-size:16px;border-color:#2e6b45;color:#b9f2cd}
+  .note{color:var(--mut);font-size:12px;line-height:1.7}
+  .log{font-size:12px;color:var(--mut);max-height:120px;overflow:auto;line-height:1.8;font-variant-numeric:tabular-nums}
+  .log b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">← アプリ一覧</a>
+  <h1>起動音シミュレーター</h1>
+  <div class="sub">ACC ONからエンジン始動まで、ドラレコ→ナビ→ETCの起動音を再現。音源ファイルの差し替えもできます（端末内のみ・送信なし）。</div>
+</header>
+<main>
+  <div class="grid">
+    <section class="card">
+      <h2>イグニッションキー</h2>
+      <div class="keywrap">
+        <div class="cylinder" id="cylinder">
+          <span class="pos" data-pos="OFF" style="left:22%;top:24%">OFF</span>
+          <span class="pos" data-pos="ACC" style="left:50%;top:11%">ACC</span>
+          <span class="pos" data-pos="ON" style="left:79%;top:24%">ON</span>
+          <span class="pos" data-pos="START" style="left:86%;top:55%">START</span>
+          <div class="knob" id="knob" title="クリックで回す／STARTは長押し"></div>
+        </div>
+        <div class="keybtns">
+          <button id="btnOff">OFF</button>
+          <button id="btnAcc">ACC</button>
+          <button id="btnOn">ON</button>
+          <button id="btnStart" class="start">START<br><small>長押し</small></button>
+        </div>
+        <div class="state" id="stateText">キー位置 <b>OFF</b></div>
+        <div class="lamps" id="lamps"></div>
+        <button id="accelBtn">アクセル（長押しで吹かす）</button>
+        <div class="state" id="rpmText">エンジン停止中</div>
+      </div>
+    </section>
+
+    <div>
+      <div class="devices">
+        <section class="card">
+          <h2>ドライブレコーダー</h2>
+          <div class="screen" id="dashScreen">
+            <div class="off">電源OFF</div>
+            <div class="view camview">
+              <div class="rec" id="recLamp"><i></i>REC</div>
+              <div class="cammsg" id="camMsg">録画を開始します</div>
+              <div class="camtime" id="camTime"></div>
+            </div>
+          </div>
+          <div class="devctl" data-dev="dashcam"></div>
+        </section>
+
+        <section class="card">
+          <h2>カーナビ</h2>
+          <div class="screen" id="naviScreen">
+            <div class="off">電源OFF</div>
+            <div class="view naviview">
+              <div class="naviboot" id="naviBoot">
+                <div class="logo">NAVI</div>
+                <div class="bar"><i id="naviBar"></i></div>
+                <div style="font-size:11px;color:#7d93a8">起動中…</div>
+              </div>
+              <div class="naviclock" id="naviClock"></div>
+              <div class="navimsg" id="naviMsg"></div>
+            </div>
+          </div>
+          <div class="devctl" data-dev="navi"></div>
+        </section>
+
+        <section class="card">
+          <h2>ETC車載器</h2>
+          <div class="screen" id="etcScreen">
+            <div class="off">電源OFF</div>
+            <div class="view etcview">
+              <div class="etc-logo">ETC</div>
+              <div class="etc-lamp" id="etcLamp"></div>
+              <div class="etc-status" id="etcStatus">待機中</div>
+            </div>
+          </div>
+          <div class="devctl" data-dev="etc"></div>
+        </section>
+      </div>
+
+      <section class="card" style="margin-top:14px">
+        <h2>設定</h2>
+        <div class="row">
+          <label><input type="checkbox" id="cardToggle"> ETCカード挿入</label>
+          <label><input type="checkbox" id="beltToggle"> シートベルト装着</label>
+          <label><input type="checkbox" id="voiceToggle" checked> 音声読み上げ</label>
+          <label><input type="checkbox" id="muteToggle"> ミュート</label>
+          <label>音量 <input type="range" id="volRange" min="0" max="100" value="80"></label>
+        </div>
+        <p class="note">
+          キーはOFF→ACC→ONの順に回し、STARTは長押しでクランキング、かかるとONに戻ります。
+          ACCでナビの起動画面、ONでドラレコ→ナビ案内→ETCの順に起動します（各機器の遅延は下のスライダーで調整可）。
+          音源ファイルを選ぶと、その機器の音はファイル再生に差し替わります。ファイルは端末内だけで使い、送信されません。
+          設定はこの端末に保存されます。
+        </p>
+        <div class="log" id="log"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+'use strict';
+/* ===== Pure logic (testable) ===== */
+var StartupLogic = (function () {
+  var POSITIONS = ['OFF', 'ACC', 'ON', 'START'];
+  var DEFAULTS = {
+    dashcam: { enabled: true, delay: 0.2 },
+    navi:    { enabled: true, delay: 1.2 },
+    etc:     { enabled: true, delay: 2.6 },
+    card: false, belt: false, voice: true, mute: false, volume: 0.8
+  };
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function createState() {
+    return { pos: 'OFF', engine: 'off', /* off|cranking|running */ rpm: 0,
+             devices: { dashcam: 'off', navi: 'off', etc: 'off' }, crankTime: 0 };
+  }
+  // Devices scheduled when key reaches ON, sorted by delay. Returns [{id, at}] seconds from ON.
+  function schedule(settings) {
+    var out = [];
+    ['dashcam', 'navi', 'etc'].forEach(function (id) {
+      var d = settings[id];
+      if (d && d.enabled) out.push({ id: id, at: clamp(+d.delay || 0, 0, 10) });
+    });
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out;
+  }
+  function dateAnnounce(d) {
+    var days = ['日', '月', '火', '水', '木', '金', '土'];
+    return '本日は' + (d.getMonth() + 1) + '月' + d.getDate() + '日、' + days[d.getDay()] + '曜日です';
+  }
+  function etcAnnounce(card) {
+    return card ? 'ETCカードが挿入されました' : 'カードが挿入されていません';
+  }
+  // Cranking needs hold >= 0.65s to catch.
+  var CRANK_TO_START = 0.65;
+  function stepEngine(s, dt, accel) {
+    if (s.engine === 'cranking') {
+      s.crankTime += dt;
+      s.rpm = 240 + Math.sin(s.crankTime * 55) * 60;
+      if (s.crankTime >= CRANK_TO_START) { s.engine = 'running'; s.rpm = 1150; return 'started'; }
+    } else if (s.engine === 'running') {
+      var target = 720 + clamp(accel || 0, 0, 1) * 3800;
+      s.rpm += (target - s.rpm) * Math.min(1, dt * (accel > 0.05 ? 3.2 : 1.6));
+    } else {
+      s.rpm = Math.max(0, s.rpm - dt * 2600);
+    }
+    return null;
+  }
+  return { POSITIONS: POSITIONS, DEFAULTS: DEFAULTS, clamp: clamp, createState: createState,
+           schedule: schedule, dateAnnounce: dateAnnounce, etcAnnounce: etcAnnounce,
+           stepEngine: stepEngine, CRANK_TO_START: CRANK_TO_START };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = StartupLogic;
+
+/* ===== UI ===== */
+(function () {
+  if (typeof document === 'undefined') return;
+  var L = StartupLogic;
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* settings */
+  var settings;
+  try { settings = JSON.parse(localStorage.getItem('startupSounds') || 'null'); } catch (e) { settings = null; }
+  if (!settings) settings = JSON.parse(JSON.stringify(L.DEFAULTS));
+  ['dashcam', 'navi', 'etc'].forEach(function (id) {
+    if (!settings[id]) settings[id] = JSON.parse(JSON.stringify(L.DEFAULTS[id]));
+  });
+  function save() { try { localStorage.setItem('startupSounds', JSON.stringify(settings)); } catch (e) {} }
+
+  var S = L.createState();
+  var timers = [];
+  var customAudio = {};   // id -> {url, name}
+  var accel = 0, accelHeld = false;
+  var startedAt = 0;
+
+  function log(msg) {
+    var el = $('log'); if (!el) return;
+    var t = new Date();
+    var ts = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2);
+    el.innerHTML = '<div>' + ts + ' <b>' + msg + '</b></div>' + el.innerHTML;
+  }
+
+  /* ===== audio ===== */
+  var AC = null, master = null, engineNodes = null;
+  function ensureAudio() {
+    if (AC) { if (AC.resume) AC.resume(); return AC; }
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      AC = new Ctx();
+      master = AC.createGain();
+      master.gain.value = settings.mute ? 0 : settings.volume;
+      master.connect(AC.destination);
+    } catch (e) { AC = null; }
+    return AC;
+  }
+  function beep(freq, dur, type, gain, when) {
+    if (!ensureAudio()) return;
+    try {
+      var t = AC.currentTime + (when || 0);
+      var o = AC.createOscillator(), g = AC.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain || 0.16, t + 0.012);
+      g.gain.setValueAtTime(gain || 0.16, t + Math.max(0.012, dur - 0.03));
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      o.connect(g); g.connect(master);
+      o.start(t); o.stop(t + dur + 0.05);
+    } catch (e) {}
+  }
+  function speak(text) {
+    if (!settings.voice || settings.mute) return false;
+    try {
+      if (!window.speechSynthesis) return false;
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP'; u.rate = 1.02; u.volume = settings.volume;
+      var vs = speechSynthesis.getVoices();
+      for (var i = 0; i < vs.length; i++) if (/ja/i.test(vs[i].lang)) { u.voice = vs[i]; break; }
+      speechSynthesis.speak(u);
+      return true;
+    } catch (e) { return false; }
+  }
+  function playCustom(id) {
+    var c = customAudio[id];
+    if (!c) return false;
+    try {
+      var a = new Audio(c.url);
+      a.volume = settings.mute ? 0 : settings.volume;
+      var p = a.play(); if (p && p.catch) p.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+  function engineSoundStart() {
+    if (!ensureAudio() || engineNodes) return;
+    try {
+      var o1 = AC.createOscillator(), o2 = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
+      o1.type = 'sawtooth'; o2.type = 'square';
+      f.type = 'lowpass'; f.frequency.value = 520; f.Q.value = 0.8;
+      g.gain.value = 0;
+      o1.connect(f); o2.connect(f); f.connect(g); g.connect(master);
+      o1.start(); o2.start();
+      engineNodes = { o1: o1, o2: o2, g: g, f: f };
+    } catch (e) { engineNodes = null; }
+  }
+  function engineSoundUpdate() {
+    if (!engineNodes || !AC) return;
+    try {
+      var rpm = S.rpm;
+      var base = Math.max(18, rpm / 60 * 2); // 4-cyl firing freq-ish
+      var t = AC.currentTime;
+      engineNodes.o1.frequency.setTargetAtTime(base, t, 0.03);
+      engineNodes.o2.frequency.setTargetAtTime(base * 2.02, t, 0.03);
+      engineNodes.f.frequency.setTargetAtTime(360 + rpm * 0.32, t, 0.05);
+      var gv = S.engine === 'off' ? 0 : (S.engine === 'cranking' ? 0.10 : 0.13 + accel * 0.13);
+      engineNodes.g.gain.setTargetAtTime(gv, t, 0.05);
+    } catch (e) {}
+  }
+  function engineSoundStop() {
+    if (!engineNodes) return;
+    try {
+      var n = engineNodes; engineNodes = null;
+      n.g.gain.setTargetAtTime(0, AC.currentTime, 0.04);
+      setTimeout(function () { try { n.o1.stop(); n.o2.stop(); } catch (e) {} }, 250);
+    } catch (e) { engineNodes = null; }
+  }
+  function crankPulse() { beep(95, 0.09, 'sawtooth', 0.12); beep(1500, 0.03, 'square', 0.015); }
+
+  /* ===== device actions ===== */
+  function fireDevice(id) {
+    S.devices[id] = 'on';
+    if (id === 'dashcam') {
+      $('dashScreen').classList.add('live');
+      $('recLamp').classList.add('blink');
+      $('camMsg').textContent = '録画を開始します';
+      if (!playCustom(id)) { beep(1568, 0.14, 'sine', 0.18); beep(2093, 0.18, 'sine', 0.16, 0.16); }
+      log('ドラレコ起動・録画開始');
+    } else if (id === 'navi') {
+      $('naviScreen').classList.add('live');
+      $('naviBoot').style.display = 'none';
+      var msg = L.dateAnnounce(new Date());
+      $('naviMsg').textContent = msg;
+      if (!playCustom(id)) {
+        beep(1047, 0.16, 'sine', 0.15); beep(1319, 0.16, 'sine', 0.15, 0.17); beep(1568, 0.28, 'sine', 0.15, 0.34);
+        setTimeout(function () { speak(msg); }, 750);
+      }
+      log('ナビ起動「' + msg + '」');
+    } else if (id === 'etc') {
+      $('etcScreen').classList.add('live');
+      var card = !!settings.card;
+      $('etcLamp').className = 'etc-lamp ' + (card ? 'ok' : 'ng');
+      var msg2 = L.etcAnnounce(card);
+      $('etcStatus').textContent = msg2;
+      if (!playCustom(id)) {
+        if (card) { beep(1760, 0.12, 'sine', 0.16); beep(1760, 0.12, 'sine', 0.16, 0.18); }
+        else beep(1175, 0.85, 'sine', 0.15); // ピーー
+        setTimeout(function () { speak(msg2); }, card ? 420 : 950);
+      }
+      log('ETC「' + msg2 + '」');
+    }
+  }
+  function devicesOff() {
+    timers.forEach(clearTimeout); timers = [];
+    S.devices = { dashcam: 'off', navi: 'off', etc: 'off' };
+    ['dashScreen', 'naviScreen', 'etcScreen'].forEach(function (id) { $(id).classList.remove('live'); });
+    $('recLamp').classList.remove('blink');
+    if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
+  }
+  function scheduleDevices() {
+    timers.forEach(clearTimeout); timers = [];
+    L.schedule(settings).forEach(function (item) {
+      timers.push(setTimeout(function () {
+        if (S.pos === 'ON' || S.pos === 'START') fireDevice(item.id);
+      }, item.at * 1000));
+    });
+  }
+
+  /* ===== warning lamps ===== */
+  var LAMP_DEFS = [
+    ['エンジン', 'amber'], ['バッテリー', 'red'], ['オイル', 'red'], ['ABS', 'amber'],
+    ['エアバッグ', 'red'], ['シートベルト', 'red'], ['ドア', 'red'], ['ブレーキ', 'red']
+  ];
+  var lampEls = {};
+  LAMP_DEFS.forEach(function (d) {
+    var s = document.createElement('span');
+    s.className = 'lamp'; s.textContent = d[0];
+    $('lamps').appendChild(s);
+    lampEls[d[0]] = { el: s, color: d[1] };
+  });
+  function setLamps(mode) { // off | check | running
+    LAMP_DEFS.forEach(function (d) {
+      var name = d[0], L2 = lampEls[name];
+      var on = false;
+      if (mode === 'check') on = true;
+      else if (mode === 'running') on = (name === 'シートベルト' && !settings.belt);
+      L2.el.className = 'lamp' + (on ? ' on-' + L2.color : '');
+    });
+  }
+  var beltTimer = null;
+  function beltChime() {
+    if (settings.belt) return;
+    var n = 0;
+    clearInterval(beltTimer);
+    beltTimer = setInterval(function () {
+      if (settings.belt || S.pos === 'OFF' || n >= 6) { clearInterval(beltTimer); return; }
+      beep(880, 0.16, 'sine', 0.10); beep(880, 0.16, 'sine', 0.10, 0.22);
+      n++;
+    }, 1300);
+  }
+
+  /* ===== key handling ===== */
+  var ROT = { OFF: -60, ACC: -20, ON: 22, START: 62 };
+  function render() {
+    $('knob').style.setProperty('--rot', ROT[S.pos] + 'deg');
+    document.querySelectorAll('.cylinder .pos').forEach(function (el) {
+      el.classList.toggle('on', el.getAttribute('data-pos') === S.pos);
+    });
+    $('btnOff').classList.toggle('sel', S.pos === 'OFF');
+    $('btnAcc').classList.toggle('sel', S.pos === 'ACC');
+    $('btnOn').classList.toggle('sel', S.pos === 'ON');
+    $('btnStart').classList.toggle('sel', S.pos === 'START');
+    $('stateText').innerHTML = 'キー位置 <b>' + S.pos + '</b>' +
+      (S.engine === 'running' ? ' ／ エンジン始動中' : S.engine === 'cranking' ? ' ／ クランキング中…' : '');
+  }
+  function setPos(pos) {
+    if (pos === S.pos) { render(); return; }
+    var prev = S.pos;
+    S.pos = pos;
+    ensureAudio();
+    if (pos === 'OFF') {
+      S.engine = 'off'; engineSoundStop(); devicesOff(); setLamps('off');
+      clearInterval(beltTimer);
+      log('キーOFF');
+    } else if (pos === 'ACC') {
+      if (S.engine === 'running') { S.engine = 'off'; engineSoundStop(); }
+      devicesOff(); setLamps('off');
+      if (settings.navi.enabled) {
+        $('naviScreen').classList.add('live');
+        $('naviBoot').style.display = 'flex';
+        $('naviMsg').textContent = '';
+        var bar = $('naviBar'); bar.style.width = '0';
+        setTimeout(function () { bar.style.width = '70%'; }, 60);
+        setTimeout(function () { bar.style.width = '100%'; }, 900);
+      }
+      beep(660, 0.07, 'sine', 0.05);
+      log('ACC ON（ナビ起動画面）');
+    } else if (pos === 'ON') {
+      setLamps(S.engine === 'running' ? 'running' : 'check');
+      if (S.engine !== 'running') {
+        // warning-lamp check, then most go out
+        setTimeout(function () { if (S.pos === 'ON' && S.engine !== 'running') setLamps('running'); }, 1600);
+        scheduleDevices();
+        beltChime();
+      }
+      log('ON（警告灯チェック→機器起動）');
+    }
+    render();
+  }
+  var crankInterval = null;
+  function startCrank() {
+    if (S.pos !== 'ON' && S.pos !== 'START') { setPos('ON'); }
+    if (S.engine === 'running') return;
+    ensureAudio();
+    S.pos = 'START'; S.engine = 'cranking'; S.crankTime = 0;
+    engineSoundStart();
+    crankPulse();
+    clearInterval(crankInterval);
+    crankInterval = setInterval(crankPulse, 135);
+    log('START（クランキング）');
+    render();
+  }
+  function releaseStart() {
+    clearInterval(crankInterval);
+    if (S.pos !== 'START') return;
+    if (S.engine === 'cranking') {
+      S.engine = 'off'; engineSoundStop();
+      log('始動せず（長押し不足）');
+    }
+    S.pos = 'ON';
+    render();
+  }
+  function onEngineStarted() {
+    clearInterval(crankInterval);
+    beep(320, 0.25, 'sawtooth', 0.10); // ブォン
+    setLamps('running');
+    log('エンジン始動');
+    if (S.pos === 'START') { /* stays until release, like a real key */ }
+    render();
+  }
+
+  $('btnOff').addEventListener('click', function () { setPos('OFF'); });
+  $('btnAcc').addEventListener('click', function () { setPos('ACC'); });
+  $('btnOn').addEventListener('click', function () { setPos('ON'); });
+  function holdStart(el) {
+    el.addEventListener('pointerdown', function (e) { e.preventDefault(); startCrank(); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+      el.addEventListener(ev, releaseStart);
+    });
+  }
+  holdStart($('btnStart'));
+  $('knob').addEventListener('click', function () {
+    if (S.pos === 'OFF') setPos('ACC');
+    else if (S.pos === 'ACC') setPos('ON');
+    else if (S.pos === 'ON' && S.engine !== 'running') { /* use START hold */ }
+    else if (S.pos === 'ON') setPos('OFF');
+  });
+  var knobHold = null;
+  $('knob').addEventListener('pointerdown', function () {
+    if (S.pos === 'ON' && S.engine !== 'running') {
+      knobHold = setTimeout(startCrank, 180);
+    }
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+    $('knob').addEventListener(ev, function () { clearTimeout(knobHold); releaseStart(); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '1') setPos('OFF');
+    else if (e.key === '2') setPos('ACC');
+    else if (e.key === '3') setPos('ON');
+    else if ((e.key === '4' || e.key === ' ') && !e.repeat) { e.preventDefault(); startCrank(); }
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.key === '4' || e.key === ' ') releaseStart();
+  });
+
+  /* accelerator */
+  var accBtn = $('accelBtn');
+  accBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); accelHeld = true; });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+    accBtn.addEventListener(ev, function () { accelHeld = false; });
+  });
+
+  /* ===== device settings UI ===== */
+  var DEV_NAMES = { dashcam: 'ドラレコ', navi: 'ナビ', etc: 'ETC' };
+  document.querySelectorAll('.devctl').forEach(function (box) {
+    var id = box.getAttribute('data-dev');
+    box.innerHTML =
+      '<label><input type="checkbox" class="en"> ' + DEV_NAMES[id] + 'を使う</label>' +
+      '<label>遅延 <input type="range" class="delay" min="0" max="5" step="0.1"><span class="val"></span></label>' +
+      '<div><label class="filebtn">音源ファイルを選ぶ<input type="file" accept="audio/*" class="file" hidden></label> ' +
+      '<button type="button" class="clear" style="padding:7px 10px;font-size:12px">合成音に戻す</button></div>' +
+      '<div class="fname">音源: 合成音／読み上げ</div>';
+    var en = box.querySelector('.en'), delay = box.querySelector('.delay'),
+        val = box.querySelector('.val'), file = box.querySelector('.file'),
+        clear = box.querySelector('.clear'), fname = box.querySelector('.fname');
+    en.checked = !!settings[id].enabled;
+    delay.value = settings[id].delay;
+    val.textContent = (+settings[id].delay).toFixed(1) + '秒';
+    en.addEventListener('change', function () { settings[id].enabled = en.checked; save(); });
+    delay.addEventListener('input', function () {
+      settings[id].delay = +delay.value;
+      val.textContent = (+delay.value).toFixed(1) + '秒';
+      save();
+    });
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      if (customAudio[id]) URL.revokeObjectURL(customAudio[id].url);
+      customAudio[id] = { url: URL.createObjectURL(f), name: f.name };
+      fname.textContent = '音源: ' + f.name + '（端末内のみ）';
+      log(DEV_NAMES[id] + 'の音源を差し替え: ' + f.name);
+    });
+    clear.addEventListener('click', function () {
+      if (customAudio[id]) URL.revokeObjectURL(customAudio[id].url);
+      delete customAudio[id];
+      file.value = '';
+      fname.textContent = '音源: 合成音／読み上げ';
+    });
+  });
+
+  /* ===== global settings UI ===== */
+  var cardT = $('cardToggle'), beltT = $('beltToggle'), voiceT = $('voiceToggle'),
+      muteT = $('muteToggle'), volR = $('volRange');
+  cardT.checked = !!settings.card; beltT.checked = !!settings.belt;
+  voiceT.checked = settings.voice !== false; muteT.checked = !!settings.mute;
+  volR.value = Math.round(settings.volume * 100);
+  cardT.addEventListener('change', function () { settings.card = cardT.checked; save(); });
+  beltT.addEventListener('change', function () {
+    settings.belt = beltT.checked; save();
+    if (S.pos === 'ON' || S.pos === 'START') setLamps(S.engine === 'running' ? 'running' : 'check');
+  });
+  voiceT.addEventListener('change', function () { settings.voice = voiceT.checked; save(); });
+  muteT.addEventListener('change', function () {
+    settings.mute = muteT.checked; save();
+    if (master) master.gain.value = settings.mute ? 0 : settings.volume;
+    if (settings.mute && window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
+  });
+  volR.addEventListener('input', function () {
+    settings.volume = volR.value / 100; save();
+    if (master && !settings.mute) master.gain.value = settings.volume;
+  });
+
+  /* ===== main loop ===== */
+  var last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    accel += ((accelHeld ? 1 : 0) - accel) * Math.min(1, dt * 6);
+    var ev = null;
+    try { ev = L.stepEngine(S, dt, accel); } catch (e) {}
+    if (ev === 'started') onEngineStarted();
+    try { engineSoundUpdate(); } catch (e) {}
+    $('rpmText').textContent = S.engine === 'running'
+      ? 'アイドリング中 ' + Math.round(S.rpm) + ' rpm'
+      : S.engine === 'cranking' ? 'クランキング中… ' + Math.round(S.rpm) + ' rpm' : 'エンジン停止中';
+    var t = new Date();
+    var pad = function (n) { return ('0' + n).slice(-2); };
+    $('camTime').textContent = t.getFullYear() + '/' + pad(t.getMonth() + 1) + '/' + pad(t.getDate()) +
+      ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds());
+    $('naviClock').textContent = pad(t.getHours()) + ':' + pad(t.getMinutes());
+  }
+  requestAnimationFrame(frame);
+  render();
+  log('準備完了。キーをACC→ONと回してください');
+})();
+</script>
+</body>
+</html>
