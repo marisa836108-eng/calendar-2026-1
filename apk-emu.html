@@ -72,6 +72,7 @@
     <h2>APKを読み込む</h2>
     <div class="row">
       <button class="btn primary" id="bundledBtn">同梱の2026.1カレンダーAPKで試す</button>
+      <button class="btn" id="bundledKioskBtn">同梱のkiosk Movie APKで試す</button>
       <label class="btn" for="fileInput">APKファイルを選ぶ</label>
       <input type="file" id="fileInput" accept=".apk,application/vnd.android.package-archive">
     </div>
@@ -124,7 +125,9 @@
       純粋な計算ロジック（数値・文字列・配列・Mapなど）のDalvikバイトコード実行。
       String / StringBuilder / Math / HashMap / TreeMap / ArrayList など一部のJava APIはスタブ実装しています。
       さらにActivityのonCreateを実行し、プログラムで組み立てたViewツリー（LinearLayout / TextView /
-      Button / EditText / CheckBox / ScrollViewなど）をHTMLで描画して、タップも処理できます。<br>
+      Button / EditText / CheckBox / RadioButton / SeekBar / ScrollViewなど）をHTMLで描画して、タップも処理できます。
+      SharedPreferencesと、空の仮想ファイルシステム（Fileの作成・一覧）にも対応していますが、
+      Handlerの遅延実行と実際の写真・動画再生は未対応です。<br>
       できないこと：複雑なレイアウトXML（resources.arsc未解析のためID対応が取れない場合あり）、
       RecyclerView等の高度なView、画像リソースの実表示、AndroidフレームワークAPI全般、
       ネイティブコード（.so）、try/catch、multidexの2つ目以降。
@@ -504,6 +507,10 @@ const STUB_SUPER = {
   'Landroid/widget/TextView;': 'Landroid/view/View;',
   'Landroid/widget/ImageView;': 'Landroid/view/View;',
   'Landroid/widget/ProgressBar;': 'Landroid/view/View;',
+  'Landroid/widget/RadioButton;': 'Landroid/widget/TextView;',
+  'Landroid/widget/RadioGroup;': 'Landroid/widget/LinearLayout;',
+  'Landroid/widget/SeekBar;': 'Landroid/widget/ProgressBar;',
+  'Landroid/widget/VideoView;': 'Landroid/view/View;',
   'Landroid/widget/LinearLayout;': 'Landroid/view/ViewGroup;',
   'Landroid/widget/FrameLayout;': 'Landroid/view/ViewGroup;',
   'Landroid/widget/RelativeLayout;': 'Landroid/view/ViewGroup;',
@@ -668,7 +675,9 @@ class Interpreter {
     const a = args;
     const str = (v) => v === null || v === undefined ? 'null' : displayValue(v, this);
     // Object
-    if (name === '<init>' && (desc === 'Ljava/lang/Object;' || (!this.dex.classes.has(desc) && !(desc && desc.startsWith('Landroid/'))))) return undefined;
+    if (name === '<init>' && (desc === 'Ljava/lang/Object;' || (!this.dex.classes.has(desc) &&
+        !(desc && (desc.startsWith('Landroid/') || desc === 'Ljava/io/File;' ||
+                   desc === 'Ljava/io/FileOutputStream;'))))) return undefined;
     if (name === 'toString' && protoDesc === '()Ljava/lang/String;') return str(receiver);
     if (name === 'hashCode' && protoDesc === '()I') {
       const s = canonicalKey(receiver); let h = 0;
@@ -720,6 +729,27 @@ class Interpreter {
       if (name === 'trim') return receiver.trim();
       if (name === 'concat') return receiver + a[0];
       if (name === 'compareTo') return receiver < a[0] ? -1 : receiver > a[0] ? 1 : 0;
+      if (name === 'compareToIgnoreCase') {
+        const x = receiver.toLowerCase(), y = String(a[0]).toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      }
+      if (name === 'toLowerCase') return receiver.toLowerCase();
+      if (name === 'toUpperCase') return receiver.toUpperCase();
+      if (name === 'lastIndexOf') return receiver.lastIndexOf(a[0], a[1]);
+      if (name === 'replace') {
+        if (typeof a[0] === 'number') return receiver.split(String.fromCharCode(a[0])).join(String.fromCharCode(a[1]));
+        return receiver.split(String(a[0])).join(String(a[1]));
+      }
+      if (name === 'split') {
+        let parts;
+        try { parts = receiver.split(new RegExp(a[0])); }
+        catch (e) { parts = receiver.split(String(a[0])); }
+        return { __cls: '[Ljava/lang/String;', __array: true, fields: {}, items: parts };
+      }
+      if (name === 'getBytes') {
+        const bytes = [...new TextEncoder().encode(receiver)];
+        return { __cls: '[B', __array: true, fields: {}, items: bytes.map(b => b > 127 ? b - 256 : b) };
+      }
       if (name === 'format') throw new Error('未対応API: String.format');
     }
     // Math
@@ -784,6 +814,8 @@ class Interpreter {
     if (desc === 'Ljava/lang/System;') {
       if (name === 'currentTimeMillis') return Wide.fromLong(BigInt(Date.now()));
       if (name === 'nanoTime') return Wide.fromLong(BigInt(Math.round(performance.now() * 1e6)));
+      if (name === 'getenv') return null;
+      if (name === 'getProperty') return a.length > 1 ? a[1] : null;
     }
     if (desc === 'Ljava/util/Objects;' && name === 'equals') {
       return canonicalKey(a[0]) === canonicalKey(a[1]) ? 1 : 0;
@@ -848,7 +880,16 @@ class Interpreter {
     // Collection / List / Set / Iterator
     if (receiver && Array.isArray(receiver.items)) {
       if (name === '<init>') { receiver.items = []; return undefined; }
-      if (name === 'add') { receiver.items.push(a[0]); return 1; }
+      if (name === 'add') {
+        if (receiver.__cls === 'Ljava/util/HashSet;' &&
+            receiver.items.some(x => canonicalKey(x) === canonicalKey(a[0]))) return 0;
+        receiver.items.push(a[0]); return 1;
+      }
+      if (name === 'remove') {
+        const i = receiver.items.findIndex(x => canonicalKey(x) === canonicalKey(a[0]));
+        if (i < 0) return 0;
+        receiver.items.splice(i, 1); return 1;
+      }
       if (name === 'get') return receiver.items[a[0]];
       if (name === 'set') { const p = receiver.items[a[0]]; receiver.items[a[0]] = a[1]; return p; }
       if (name === 'size') return receiver.items.length;
@@ -868,6 +909,34 @@ class Interpreter {
     if (desc === 'Ljava/util/Arrays;') {
       if (name === 'asList') return { __cls: 'Ljava/util/ArrayList;', fields: {}, items: a[0].items.slice() };
       if (name === 'toString') return '[' + a[0].items.map(x => str(x)).join(', ') + ']';
+    }
+    if (desc === 'Ljava/util/Collections;') {
+      const list = a[0] && a[0].items;
+      if (name === 'sort' && list) {
+        if (a[1]) list.sort((x, y) => this.invokeVirtual(a[1], 'compare',
+          '(Ljava/lang/Object;Ljava/lang/Object;)I', [x, y]));
+        else list.sort((x, y) => {
+          const sx = str(x), sy = str(y);
+          return sx < sy ? -1 : sx > sy ? 1 : 0;
+        });
+        return undefined;
+      }
+      if (name === 'shuffle' && list) {
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+        return undefined;
+      }
+      if (name === 'reverse' && list) { list.reverse(); return undefined; }
+      if (name === 'emptyList') return { __cls: 'Ljava/util/ArrayList;', fields: {}, items: [] };
+      if (name === 'singletonList') return { __cls: 'Ljava/util/ArrayList;', fields: {}, items: [a[0]] };
+    }
+    if (desc === 'Ljava/util/Random;') {
+      if (name === 'nextInt') return a[0] ? Math.floor(Math.random() * a[0]) : (Math.random() * 4294967296) | 0;
+      if (name === 'nextBoolean') return Math.random() < 0.5 ? 1 : 0;
+      if (name === 'nextFloat') return bitsFromF32(Math.random());
+      if (name === 'nextDouble') return Wide.fromDouble(Math.random());
     }
     const guiResult = guiStub(this, desc, name, protoDesc, receiver, args);
     if (guiResult !== GUI_UNHANDLED) return guiResult;
@@ -1251,6 +1320,10 @@ const VIEW_KINDS = {
   'Landroid/widget/CheckBox;': 'check',
   'Landroid/widget/Switch;': 'switch',
   'Landroid/widget/ProgressBar;': 'progress',
+  'Landroid/widget/SeekBar;': 'seek',
+  'Landroid/widget/RadioButton;': 'radio',
+  'Landroid/widget/RadioGroup;': 'linear',
+  'Landroid/widget/VideoView;': 'video',
   'Landroid/widget/Space;': 'view',
 };
 function guiKindOf(interp, desc) {
@@ -1281,6 +1354,7 @@ function initGuiObject(interp, obj, desc) {
       visibility: 0, enabled: 1, id: -1, layoutParams: null, clickListener: null,
       typeface: null, singleLine: false, ellipsize: null, checked: 0, imageRes: 0,
       minHeight: 0, allCaps: null, parent: null };
+    if (desc === 'Landroid/widget/RadioGroup;') obj.gui.orientation = 1;
   } else if (isActivityDesc(interp, desc)) {
     obj.guiActivity = { contentView: null, finished: false, title: '' };
   }
@@ -1294,8 +1368,33 @@ function androidConstant(cls, name) {
       CENTER:17, TOP:48, BOTTOM:80, START:8388611, END:8388613, FILL:119, FILL_HORIZONTAL:7,
       FILL_VERTICAL:112, NO_GRAVITY:0 },
     'Landroid/view/View;': { VISIBLE:0, INVISIBLE:4, GONE:8, NO_ID:-1,
-      SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:8192, SYSTEM_UI_FLAG_FULLSCREEN:4,
-      SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN:1024, SYSTEM_UI_FLAG_HIDE_NAVIGATION:2 },
+      SYSTEM_UI_FLAG_LOW_PROFILE:1, SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:8192,
+      SYSTEM_UI_FLAG_FULLSCREEN:4, SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN:1024,
+      SYSTEM_UI_FLAG_HIDE_NAVIGATION:2, SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION:512,
+      SYSTEM_UI_FLAG_LAYOUT_STABLE:256, SYSTEM_UI_FLAG_IMMERSIVE:2048,
+      SYSTEM_UI_FLAG_IMMERSIVE_STICKY:4096 },
+    'Landroid/content/Context;': { MODE_PRIVATE:0, MODE_WORLD_READABLE:1,
+      MODE_WORLD_WRITEABLE:2, MODE_APPEND:32768 },
+    'Landroid/content/Intent;': {
+      ACTION_BATTERY_CHANGED:'android.intent.action.BATTERY_CHANGED',
+      ACTION_GET_CONTENT:'android.intent.action.GET_CONTENT',
+      ACTION_VIEW:'android.intent.action.VIEW', ACTION_MAIN:'android.intent.action.MAIN',
+      CATEGORY_OPENABLE:'android.intent.category.OPENABLE',
+      CATEGORY_LAUNCHER:'android.intent.category.LAUNCHER',
+      EXTRA_ALLOW_MULTIPLE:'android.intent.extra.ALLOW_MULTIPLE' },
+    'Landroid/os/BatteryManager;': { EXTRA_LEVEL:'level', EXTRA_SCALE:'scale',
+      EXTRA_STATUS:'status', EXTRA_PLUGGED:'plugged',
+      BATTERY_STATUS_UNKNOWN:1, BATTERY_STATUS_CHARGING:2,
+      BATTERY_STATUS_DISCHARGING:3, BATTERY_STATUS_NOT_CHARGING:4,
+      BATTERY_STATUS_FULL:5 },
+    'Landroid/view/WindowManager$LayoutParams;': { FLAG_KEEP_SCREEN_ON:128,
+      FLAG_FULLSCREEN:1024, FLAG_LAYOUT_IN_SCREEN:256 },
+    'Landroid/content/pm/PackageManager;': { PERMISSION_GRANTED:0, PERMISSION_DENIED:-1 },
+    'Landroid/provider/Settings;': {
+      ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION:'android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION',
+      ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION:'android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION' },
+    'Landroid/view/MotionEvent;': { ACTION_DOWN:0, ACTION_UP:1, ACTION_MOVE:2, ACTION_CANCEL:3 },
+    'Landroid/app/Activity;': { RESULT_OK:-1, RESULT_CANCELED:0 },
     'Landroid/widget/LinearLayout;': { HORIZONTAL:0, VERTICAL:1 },
     'Landroid/os/Build$VERSION;': { SDK_INT:34, RELEASE:'14' },
     'Landroid/os/Build;': { MODEL:'APK Emulator', MANUFACTURER:'Muse', BRAND:'muse', DEVICE:'emu', PRODUCT:'emu' },
@@ -1317,7 +1416,8 @@ function androidConstant(cls, name) {
       return { __cls: cls, fields: {}, style: name.includes('BOLD') ? 1 : 0, family: name };
     }
   }
-  if (cls === 'Landroid/text/TextUtils$TruncateAt;') {
+  if (cls === 'Landroid/text/TextUtils$TruncateAt;' ||
+      cls === 'Landroid/widget/ImageView$ScaleType;') {
     return { __cls: cls, fields: {}, name };
   }
   return undefined;
@@ -1380,7 +1480,7 @@ function findViewByText(view, text) {
 function clickView(interp, view) {
   interp.steps = 0;
   if (!view || !view.gui) throw new Error('クリック対象のViewがありません');
-  if (view.gui.kind === 'check' || view.gui.kind === 'switch') view.gui.checked = view.gui.checked ? 0 : 1;
+  if (view.gui.kind === 'check' || view.gui.kind === 'switch' || view.gui.kind === 'radio') view.gui.checked = view.gui.checked ? 0 : 1;
   const listener = view.gui.clickListener;
   if (listener) {
     interp.invokeVirtual(listener, 'onClick', '(Landroid/view/View;)V', [view]);
@@ -1393,6 +1493,16 @@ function guiStub(interp, desc, name, protoDesc, receiver, args) {
   const log = interp.log || (() => {});
   const gui = receiver && receiver.gui;
   const act = receiver && receiver.guiActivity;
+  // virtual empty filesystem (folders/files the app creates are remembered)
+  const vfs = host.vfs || (host.vfs = { dirs: new Set(['/','/storage','/storage/emulated','/storage/emulated/0','/data','/data/data']), files: new Set() });
+  const normPath = (path) => {
+    let out = String(path || '/').replace(/\\/g, '/');
+    if (!out.startsWith('/')) out = '/' + out;
+    out = out.replace(/\/+$/, '') || '/';
+    return out;
+  };
+  const makeFile = (path) => ({ __cls: 'Ljava/io/File;', fields: {}, filePath: normPath(path) });
+  const pkg = host.packageName || 'app';
 
   // --- static helpers ---
   if (desc === 'Landroid/graphics/Color;') {
@@ -1473,7 +1583,22 @@ function guiStub(interp, desc, name, protoDesc, receiver, args) {
     }
     if (desc === 'Landroid/os/Bundle;') { receiver.bundle = new Map(); return undefined; }
     if (desc === 'Landroid/view/GestureDetector;') { receiver.gestureListener = a[1] || a[0]; return undefined; }
-    if (desc === 'Landroid/content/Intent;') { receiver.intent = { args: a.slice() }; return undefined; }
+    if (desc === 'Landroid/content/Intent;') { receiver.intent = { args: a.slice(), extras: {} }; return undefined; }
+    if (desc === 'Ljava/io/File;') {
+      if (a.length >= 2) {
+        const parent = typeof a[0] === 'string' ? a[0] : (a[0] && a[0].filePath) || '';
+        receiver.filePath = normPath(parent + '/' + String(a[1]));
+      } else {
+        receiver.filePath = normPath(a[0]);
+      }
+      return undefined;
+    }
+    if (desc === 'Ljava/io/FileOutputStream;') {
+      const path = typeof a[0] === 'string' ? a[0] : (a[0] && a[0].filePath) || '/tmp/out';
+      receiver.streamPath = normPath(path);
+      vfs.files.add(receiver.streamPath);
+      return undefined;
+    }
     if (gui || act || (desc && desc.startsWith('Landroid/'))) return undefined;
     return GUI_UNHANDLED;
   }
@@ -1517,6 +1642,128 @@ function guiStub(interp, desc, name, protoDesc, receiver, args) {
     if (name === 'getY') return bitsFromF32(receiver.y || 0);
     if (name === 'getAction') return receiver.action || 0;
     if (name === 'getEventTime' || name === 'getDownTime') return Wide.fromLong(BigInt(Date.now()));
+  }
+
+  if (desc === 'Ljava/io/File;' && receiver) {
+    const path = receiver.filePath || '/';
+    if (name === 'getAbsolutePath' || name === 'getPath' || name === 'toString') return path;
+    if (name === 'getName') return path === '/' ? '' : path.slice(path.lastIndexOf('/') + 1);
+    if (name === 'getParent') {
+      const i = path.lastIndexOf('/');
+      return i <= 0 ? (path === '/' ? null : '/') : path.slice(0, i);
+    }
+    if (name === 'getParentFile') {
+      const i = path.lastIndexOf('/');
+      return path === '/' ? null : makeFile(i <= 0 ? '/' : path.slice(0, i));
+    }
+    if (name === 'exists') return (vfs.dirs.has(path) || vfs.files.has(path)) ? 1 : 0;
+    if (name === 'isDirectory') return vfs.dirs.has(path) ? 1 : 0;
+    if (name === 'isFile') return vfs.files.has(path) ? 1 : 0;
+    if (name === 'listFiles') {
+      if (!vfs.dirs.has(path)) return null;
+      const prefix = path === '/' ? '/' : path + '/';
+      const kids = [];
+      for (const d of vfs.dirs) {
+        if (d.startsWith(prefix) && d !== path && !d.slice(prefix.length).includes('/')) kids.push(makeFile(d));
+      }
+      for (const f of vfs.files) {
+        if (f.startsWith(prefix) && !f.slice(prefix.length).includes('/')) kids.push(makeFile(f));
+      }
+      return { __cls: '[Ljava/io/File;', __array: true, fields: {}, items: kids };
+    }
+    if (name === 'list') {
+      const lf = guiStub(interp, desc, 'listFiles', '()[Ljava/io/File;', receiver, []);
+      if (!lf) return null;
+      return { __cls: '[Ljava/lang/String;', __array: true, fields: {},
+        items: lf.items.map(f => f.filePath.slice(f.filePath.lastIndexOf('/') + 1)) };
+    }
+    if (name === 'mkdir' || name === 'mkdirs') {
+      const parts = path.split('/').filter(Boolean);
+      let cur = '';
+      for (const part of parts) { cur += '/' + part; vfs.dirs.add(cur); }
+      return 1;
+    }
+    if (name === 'createNewFile') {
+      if (vfs.files.has(path)) return 0;
+      vfs.files.add(path); return 1;
+    }
+    if (name === 'delete') {
+      const had = vfs.files.delete(path) || vfs.dirs.delete(path);
+      return had ? 1 : 0;
+    }
+    if (name === 'length') return Wide.fromLong(0n);
+    if (name === 'canRead' || name === 'canWrite') return 1;
+    if (name === 'getCanonicalPath') return path;
+    if (name === 'getCanonicalFile') return receiver;
+  }
+  if ((desc === 'Ljava/io/FileOutputStream;' || desc === 'Ljava/io/OutputStream;') && receiver) {
+    if (name === 'write' || name === 'flush' || name === 'close') return undefined;
+  }
+  if (desc === 'Landroid/os/Handler;') {
+    if (name === 'post' || name === 'postDelayed' || name === 'postAtTime' ||
+        name === 'sendEmptyMessage' || name === 'sendEmptyMessageDelayed' || name === 'sendMessage') {
+      if (!host._warnedHandler) {
+        host._warnedHandler = true;
+        log('注意: Handlerの遅延実行は未対応のため、予約された処理は実行されません');
+      }
+      return 1;
+    }
+    if (name === 'removeCallbacks' || name === 'removeCallbacksAndMessages' ||
+        name === 'removeMessages') return undefined;
+    if (name === 'hasMessages') return 0;
+  }
+  if (desc === 'Landroid/os/Environment;') {
+    if (name === 'getExternalStorageDirectory') return makeFile('/storage/emulated/0');
+    if (name === 'getExternalStorageState') return 'mounted';
+    if (name === 'isExternalStorageManager') return 1;
+    if (name === 'getDataDirectory') return makeFile('/data');
+    if (name === 'getRootDirectory') return makeFile('/system');
+    if (name === 'getExternalStoragePublicDirectory') return makeFile('/storage/emulated/0/' + String(a[0] || ''));
+  }
+  if (desc === 'Landroid/content/Intent;' && receiver) {
+    const it = receiver.intent || (receiver.intent = { args: [], extras: {} });
+    if (name === 'getAction') return typeof it.args[0] === 'string' ? it.args[0] : null;
+    if (name === 'setData' || name === 'setType' || name === 'addCategory' ||
+        name === 'setClass' || name === 'setPackage' || name === 'setFlags' ||
+        name === 'addFlags') return receiver;
+    if (name === 'putExtra') { it.extras[String(a[0])] = a[1]; return receiver; }
+    if (name === 'getIntExtra') return a[0] in it.extras ? it.extras[a[0]] : (a[1] || 0);
+    if (name === 'getLongExtra') return a[0] in it.extras ? it.extras[a[0]] : (a[1] || Wide.fromLong(0n));
+    if (name === 'getBooleanExtra') return a[0] in it.extras ? it.extras[a[0]] : (a[1] || 0);
+    if (name === 'getStringExtra') return a[0] in it.extras ? it.extras[a[0]] : null;
+    if (name === 'getData' || name === 'getClipData') return null;
+    if (name === 'hasExtra') return a[0] in it.extras ? 1 : 0;
+  }
+  if (desc === 'Landroid/content/IntentFilter;' && receiver) {
+    if (name === 'addAction' || name === 'addCategory') return undefined;
+  }
+  if (desc === 'Landroid/net/Uri;') {
+    if (name === 'parse') return { __cls: desc, fields: {}, uriString: String(a[0] || '') };
+    if (name === 'getLastPathSegment') {
+      const u = receiver && receiver.uriString || '';
+      const i = u.lastIndexOf('/');
+      return i >= 0 ? u.slice(i + 1) : u;
+    }
+  }
+  if (desc === 'Landroid/content/SharedPreferences;' && receiver) {
+    const map = receiver.prefsMap || (receiver.prefsMap = new Map());
+    if (name === 'getInt') return map.has(a[0]) ? map.get(a[0]) : (a[1] || 0);
+    if (name === 'getLong') return map.has(a[0]) ? map.get(a[0]) : (a[1] || Wide.fromLong(0n));
+    if (name === 'getBoolean') return map.has(a[0]) ? map.get(a[0]) : (a[1] || 0);
+    if (name === 'getFloat') return map.has(a[0]) ? map.get(a[0]) : (a[1] || 0);
+    if (name === 'getString') return map.has(a[0]) ? map.get(a[0]) : (a[1] ?? null);
+    if (name === 'contains') return map.has(a[0]) ? 1 : 0;
+    if (name === 'edit') {
+      return { __cls: 'Landroid/content/SharedPreferences$Editor;', fields: {}, prefsMap: map };
+    }
+  }
+  if (desc === 'Landroid/content/SharedPreferences$Editor;' && receiver) {
+    const map = receiver.prefsMap || (receiver.prefsMap = new Map());
+    if (name.startsWith('put')) { map.set(a[0], a[1]); return receiver; }
+    if (name === 'remove') { map.delete(a[0]); return receiver; }
+    if (name === 'clear') { map.clear(); return receiver; }
+    if (name === 'commit') return 1;
+    if (name === 'apply') return undefined;
   }
 
   // --- Resources / Window / Context ---
@@ -1596,6 +1843,32 @@ function guiStub(interp, desc, name, protoDesc, receiver, args) {
       return act && act.contentView ? findViewByIdIn(act.contentView, a[0]) : null;
     }
     if (name === 'getLayoutInflater') return { __cls: 'Landroid/view/LayoutInflater;', fields: {} };
+    if (name === 'getSharedPreferences') {
+      const byName = host.prefsByName || (host.prefsByName = new Map());
+      const key = String(a[0] || 'default');
+      if (!byName.has(key)) {
+        byName.set(key, { __cls: 'Landroid/content/SharedPreferences;', fields: {}, prefsMap: new Map() });
+      }
+      return byName.get(key);
+    }
+    if (name === 'getExternalFilesDir') {
+      return makeFile('/storage/emulated/0/Android/data/' + pkg + '/files');
+    }
+    if (name === 'getExternalFilesDirs') {
+      return { __cls: '[Ljava/io/File;', __array: true, fields: {},
+        items: [makeFile('/storage/emulated/0/Android/data/' + pkg + '/files')] };
+    }
+    if (name === 'getFilesDir') return makeFile('/data/data/' + pkg + '/files');
+    if (name === 'getCacheDir') return makeFile('/data/data/' + pkg + '/cache');
+    if (name === 'getExternalCacheDir') {
+      return makeFile('/storage/emulated/0/Android/data/' + pkg + '/cache');
+    }
+    if (name === 'registerReceiver') return null;
+    if (name === 'unregisterReceiver') return undefined;
+    if (name === 'checkSelfPermission' || name === 'checkPermission') return 0;
+    if (name === 'requestPermissions') return undefined;
+    if (name === 'getContentResolver') return { __cls: 'Landroid/content/ContentResolver;', fields: {} };
+    if (name === 'getPackageManager') return { __cls: 'Landroid/content/pm/PackageManager;', fields: {} };
   }
   if (desc === 'Landroid/view/LayoutInflater;') {
     if (name === 'inflate') {
@@ -1694,6 +1967,31 @@ function guiStub(interp, desc, name, protoDesc, receiver, args) {
       case 'setInputType': case 'setSelection': case 'setSelectAllOnFocus': return undefined;
       case 'length': return gui.text.length;
       case 'append': gui.text += String(a[0] ?? ''); return undefined;
+      case 'bringToFront': {
+        const parent = gui.parent;
+        if (parent && parent.gui) {
+          const i = parent.gui.children.indexOf(receiver);
+          if (i >= 0) { parent.gui.children.splice(i, 1); parent.gui.children.push(receiver); }
+        }
+        return undefined;
+      }
+      case 'requestFocus': return 1;
+      case 'getWidth': case 'getMeasuredWidth': return 800;
+      case 'getHeight': case 'getMeasuredHeight': return 1280;
+      case 'getParent': return gui.parent || null;
+      case 'setVideoPath': case 'setVideoURI': gui.videoPath = String(a[0] ?? ''); return undefined;
+      case 'start': gui.playing = 1; return undefined;
+      case 'pause': gui.playing = 0; return undefined;
+      case 'stopPlayback': gui.playing = 0; return undefined;
+      case 'isPlaying': return gui.playing ? 1 : 0;
+      case 'seekTo': return undefined;
+      case 'getDuration': case 'getCurrentPosition': return 0;
+      default:
+        if (name.startsWith('setOn') && name.endsWith('Listener')) {
+          gui[name] = a[0];
+          return undefined;
+        }
+        break;
     }
   }
   return GUI_UNHANDLED;
@@ -1735,6 +2033,10 @@ function renderViewHtml(view, registry, counter) {
   if (g.visibility === 4) styles.push('visibility:hidden');
   if (g.alpha !== undefined) styles.push('opacity:' + g.alpha);
   const lp = syncLayoutParams(view);
+  if (g.parent && g.parent.gui && g.parent.gui.kind === 'frame' && lp &&
+      (lp.width === -1 || lp.height === -1)) {
+    styles.push('position:absolute', 'top:0', 'left:0');
+  }
   if (lp) {
     if (lp.weight > 0) styles.push('flex:' + lp.weight + ' 1 0');
     if (lp.width === -1) styles.push('width:100%');
@@ -1792,6 +2094,7 @@ function renderViewHtml(view, registry, counter) {
       return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
     case 'frame': case 'relative': case 'group':
       styles.push('position:relative');
+      if (g.kind === 'frame') styles.push('min-height:100%');
       return `<div${clickAttr} style="${styles.join(';')}">${childrenHtml()}</div>`;
     case 'text':
       return `<div${clickAttr} style="${textStyle()}">${escHtml(g.text)}</div>`;
@@ -1799,12 +2102,17 @@ function renderViewHtml(view, registry, counter) {
       return `<button type="button"${clickAttr} ${g.enabled ? '' : 'disabled'} style="${textStyle()};appearance:none;${g.background ? '' : 'border:1px solid #c9ccd1;'}${g.background || (g.bgColor !== null && g.bgColor !== undefined) ? '' : 'background:#e8e4da;'}cursor:pointer;font-family:inherit">${escHtml(g.allCaps ? g.text.toUpperCase() : g.text)}</button>`;
     case 'edit':
       return `<input${clickAttr} data-edit="1" value="${escHtml(g.text)}" placeholder="${escHtml(g.hint)}" style="${textStyle()};width:100%;border:1px solid #c9ccd1;border-radius:8px;font-family:inherit">`;
-    case 'check': case 'switch':
-      return `<label${clickAttr} style="${textStyle()};display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" ${g.checked ? 'checked' : ''} style="width:18px;height:18px;flex:none">${escHtml(g.text)}</label>`;
+    case 'check': case 'switch': case 'radio':
+      return `<label${clickAttr} style="${textStyle()};display:flex;align-items:center;gap:8px;cursor:pointer"><input type="${g.kind === 'radio' ? 'radio' : 'checkbox'}" ${g.checked ? 'checked' : ''} style="width:18px;height:18px;flex:none">${escHtml(g.text)}</label>`;
+    case 'video':
+      styles.push('display:flex', 'align-items:center', 'justify-content:center',
+        'background:#000', 'color:#8a8f98', 'min-height:120px', 'font-size:12px');
+      return `<div${clickAttr} style="${styles.join(';')}">動画</div>`;
     case 'image':
-      styles.push('display:flex', 'align-items:center', 'justify-content:center', 'background:#e8e4da', 'color:#8a8f98', 'min-height:48px', 'font-size:12px');
+      styles.push('display:flex', 'align-items:center', 'justify-content:center', 'color:#8a8f98', 'min-height:48px', 'font-size:12px');
+      if (!g.background && (g.bgColor === null || g.bgColor === undefined)) styles.push('background:#e8e4da');
       return `<div${clickAttr} style="${styles.join(';')}">画像</div>`;
-    case 'progress': {
+    case 'progress': case 'seek': {
       const pct = g.progressMax ? Math.round((g.progress || 0) / g.progressMax * 100) : 0;
       return `<div${clickAttr} style="${styles.join(';')};height:6px;background:#e8e4da;border-radius:3px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#d64541"></div></div>`;
     }
@@ -1894,7 +2202,9 @@ function inflateNode(interp, node) {
     TextView:'Landroid/widget/TextView;', Button:'Landroid/widget/Button;',
     EditText:'Landroid/widget/EditText;', ImageView:'Landroid/widget/ImageView;',
     CheckBox:'Landroid/widget/CheckBox;', Switch:'Landroid/widget/Switch;',
-    ProgressBar:'Landroid/widget/ProgressBar;', View:'Landroid/view/View;',
+    ProgressBar:'Landroid/widget/ProgressBar;', SeekBar:'Landroid/widget/SeekBar;',
+    RadioButton:'Landroid/widget/RadioButton;', RadioGroup:'Landroid/widget/RadioGroup;',
+    VideoView:'Landroid/widget/VideoView;', View:'Landroid/view/View;',
     ViewGroup:'Landroid/view/ViewGroup;',
   };
   const desc = tagMap[node.tag] || (node.tag.includes('.')
@@ -2215,6 +2525,20 @@ globalThis.ApkEmu = { Wide, parseZipEntries, extractZipEntry, parseAxml, Dex, In
     if (!file) return;
     handleBytes(new Uint8Array(await file.arrayBuffer()), file.name);
     e.target.value = '';
+  });
+  $('bundledKioskBtn').addEventListener('click', async () => {
+    try {
+      log('同梱kiosk Movie APKを取得中…');
+      const res = await fetch('downloads/kiosk-movie.apk.b64');
+      if (!res.ok) throw new Error('取得失敗 HTTP ' + res.status);
+      const b64 = (await res.text()).replace(/\s/g, '');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      handleBytes(bytes, 'kiosk Movie APK（同梱）');
+    } catch (e) {
+      log('エラー: ' + e.message);
+    }
   });
   $('bundledBtn').addEventListener('click', async () => {
     try {
